@@ -6,7 +6,11 @@ import { ShieldAlert } from "lucide-react";
 
 // Connect to backend server (uses VITE_SERVER_URL in production, localhost in dev)
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
-const socket = io.connect(SERVER_URL);
+const socket = io.connect(SERVER_URL, {
+  transports: ["websocket", "polling"],
+  reconnectionAttempts: 5,
+  reconnectionDelay: 1000,
+});
 
 function App() {
   const [username, setUsername] = useState("");
