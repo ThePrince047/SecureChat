@@ -190,7 +190,7 @@ export default function VideoCall({
   // ── Audio-only UI ──────────────────────────────────────────────────────────
   if (audioOnly) {
     return (
-      <div className="absolute inset-x-0 inset-y-0 z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center gap-8 p-6">
+      <div className="w-full h-full z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center gap-8 p-6 pt-safe">
         {/* Avatar */}
         <div className="relative flex flex-col items-center gap-4">
           <div className={`w-28 h-28 rounded-full bg-gradient-to-tr from-purple-500 to-blue-500 flex items-center justify-center shadow-2xl shadow-blue-500/30 ${remoteStream ? "ring-4 ring-green-400/60 ring-offset-4 ring-offset-chat-bg animate-pulse-slow" : ""}`}>
@@ -247,7 +247,7 @@ export default function VideoCall({
 
   // ── Video UI ───────────────────────────────────────────────────────────────
   return (
-    <div className="absolute inset-x-0 inset-y-0 z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center p-2 sm:p-4">
+    <div className="w-full h-full z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center p-2 sm:p-4 pt-safe">
       <div className="relative w-full max-w-3xl aspect-video bg-black rounded-2xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/10">
         <video
           playsInline

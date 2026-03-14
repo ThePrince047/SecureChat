@@ -39,9 +39,9 @@ function App() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-600/20 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Absolutely centered main container */}
-      <main className="absolute inset-0 flex items-center justify-center p-0 sm:p-8">
+      <main className="absolute inset-0 flex items-center justify-center sm:p-8">
         {!showChat ? (
-          <div className="w-full max-w-md animate-fade-in flex flex-col justify-center">
+          <div className="w-full max-w-md px-4 pt-safe animate-fade-in flex flex-col justify-center">
             <div className="text-center mb-8">
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-500 to-purple-500 p-[2px] mb-6 shadow-lg shadow-blue-500/30">
                 <div className="w-full h-full bg-chat-surface rounded-xl flex items-center justify-center">
@@ -64,7 +64,7 @@ function App() {
             />
           </div>
         ) : (
-          <div className="w-full h-[100dvh] sm:max-w-4xl sm:h-[90dvh] sm:max-h-[800px] animate-slide-up shadow-2xl sm:rounded-2xl overflow-hidden sm:ring-1 sm:ring-white/10">
+          <div className="w-full h-dvh sm:max-w-4xl sm:h-[90dvh] sm:max-h-[800px] animate-slide-up shadow-2xl sm:rounded-2xl overflow-hidden sm:ring-1 sm:ring-white/10">
             <Chat socket={socket} username={username} room={room} />
           </div>
         )}

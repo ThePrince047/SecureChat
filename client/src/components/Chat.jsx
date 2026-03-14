@@ -98,7 +98,7 @@ const Chat = ({ socket, username, room }) => {
   return (
     <div className="glass-panel w-full h-full rounded-2xl flex flex-col shadow-2xl border border-white/5 overflow-hidden">
       {/* Header */}
-      <div className="h-14 sm:h-16 px-3 sm:px-6 bg-chat-surface/80 border-b border-white/5 flex items-center justify-between shrink-0">
+      <div className="h-14 sm:h-16 px-3 sm:px-6 pt-safe bg-chat-surface/80 border-b border-white/5 flex items-center justify-between shrink-0">
         <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-gradient-to-tr from-purple-500 to-blue-500 flex items-center justify-center shadow-lg">
             <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
@@ -146,21 +146,23 @@ const Chat = ({ socket, username, room }) => {
         </div>
       </div>
 
-      {/* Active call overlay */}
+      {/* Active call overlay — fixed so it covers the full viewport above the overflow-hidden chat container */}
       {isInCall && (
-        <VideoCall
-          socket={socket}
-          room={room}
-          username={username}
-          isInitiator={isCallInitiator}
-          incomingOffer={incomingCallData?.offer}
-          incomingCaller={incomingCallData?.from}
-          audioOnly={callMode === "audio"}
-          onEndCall={() => {
-            setCallMode(null);
-            setIncomingCallData(null);
-          }}
-        />
+        <div className="fixed inset-0 z-50">
+          <VideoCall
+            socket={socket}
+            room={room}
+            username={username}
+            isInitiator={isCallInitiator}
+            incomingOffer={incomingCallData?.offer}
+            incomingCaller={incomingCallData?.from}
+            audioOnly={callMode === "audio"}
+            onEndCall={() => {
+              setCallMode(null);
+              setIncomingCallData(null);
+            }}
+          />
+        </div>
       )}
 
       {/* Incoming Call Banner — fixed so it's visible on all screen sizes */}
