@@ -1,81 +1,123 @@
 import { useEffect, useRef, useState } from "react";
 import { PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
 
+// Multiple STUN servers for reliable NAT traversal in production
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" },
+    { urls: "stun:stun4.l.google.com:19302" },
+  ],
+};
+
 export default function VideoCall({ socket, room, username, isInitiator, incomingOffer, incomingCaller, onEndCall }) {
-  const [stream, setStream] = useState(null);
-  const [remoteStream, setRemoteStream] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
+  const [remoteConnected, setRemoteConnected] = useState(false);
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const peerRef = useRef(null);
+  const localStreamRef = useRef(null);
+  // Buffer ICE candidates that arrive before remoteDescription is set
+  const iceCandidateBuffer = useRef([]);
+  const remoteDescSet = useRef(false);
+
+  const flushIceCandidates = async () => {
+    for (const candidate of iceCandidateBuffer.current) {
+      try {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (e) {
+        console.error("ICE candidate flush error:", e);
+      }
+    }
+    iceCandidateBuffer.current = [];
+  };
+
+  const stopAll = () => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (peerRef.current) {
+      peerRef.current.close();
+      peerRef.current = null;
+    }
+    onEndCall();
+  };
 
   useEffect(() => {
-    // 1. Get user media
+    let cleanupFns = [];
+
     navigator.mediaDevices
       .getUserMedia({ video: true, audio: true })
-      .then((currentStream) => {
-        setStream(currentStream);
+      .then(async (currentStream) => {
+        localStreamRef.current = currentStream;
         if (localVideoRef.current) localVideoRef.current.srcObject = currentStream;
 
-        // 2. Setup RTCPeerConnection
-        peerRef.current = new RTCPeerConnection({
-          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-        });
+        // Create peer connection
+        const peer = new RTCPeerConnection(ICE_SERVERS);
+        peerRef.current = peer;
 
-        // 3. Add local tracks to peer
-        currentStream.getTracks().forEach((track) => {
-          peerRef.current.addTrack(track, currentStream);
-        });
+        // Add local tracks
+        currentStream.getTracks().forEach((track) => peer.addTrack(track, currentStream));
 
-        // 4. Handle incoming remote tracks
-        peerRef.current.ontrack = (event) => {
-          setRemoteStream(event.streams[0]);
-          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = event.streams[0];
+        // Remote track handler
+        peer.ontrack = (event) => {
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = event.streams[0];
+          }
+          setRemoteConnected(true);
         };
 
-        // 5. Handle ICE candidates (send to signaling server)
-        peerRef.current.onicecandidate = (event) => {
+        // ICE candidate handler — emit to signaling server
+        peer.onicecandidate = (event) => {
           if (event.candidate) {
-            socket.emit("ice_candidate", {
-              room,
-              candidate: event.candidate,
-            });
+            socket.emit("ice_candidate", { room, candidate: event.candidate });
           }
         };
 
-        // 6. Handle signaling
+        // ── Signaling ──────────────────────────────────────────────
+
         if (isInitiator) {
-          // I am the caller -> create offer
-          peerRef.current.createOffer().then((offer) => {
-            peerRef.current.setLocalDescription(offer);
-            socket.emit("call_user", { room, offer, from: username });
-          });
+          // Caller: create and send offer
+          const offer = await peer.createOffer();
+          await peer.setLocalDescription(offer);
+          socket.emit("call_user", { room, offer, from: username });
+        } else if (incomingOffer) {
+          // Receiver: process the offer that came in
+          await peer.setRemoteDescription(new RTCSessionDescription(incomingOffer));
+          remoteDescSet.current = true;
+          await flushIceCandidates();
+
+          const answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          socket.emit("answer_call", { room, answer, to: incomingCaller });
         }
 
-        // Listener: Receive answer (if I am initiator)
-        const handleAnswer = (data) => {
-          if (isInitiator && data.answer) {
-            peerRef.current.setRemoteDescription(new RTCSessionDescription(data.answer));
+        // Listen for answer (initiator side)
+        const handleAnswer = async (data) => {
+          if (isInitiator && data.answer && peerRef.current) {
+            await peerRef.current.setRemoteDescription(new RTCSessionDescription(data.answer));
+            remoteDescSet.current = true;
+            await flushIceCandidates();
           }
         };
 
-        // If I am NOT initiator, I process the incoming offer immediately
-        if (!isInitiator && incomingOffer) {
-          peerRef.current
-            .setRemoteDescription(new RTCSessionDescription(incomingOffer))
-            .then(() => peerRef.current.createAnswer())
-            .then((answer) => {
-              peerRef.current.setLocalDescription(answer);
-              socket.emit("answer_call", { room, answer, to: incomingCaller });
-            });
-        }
-
-        // Listener: Receive ICE candidates
-        const handleIce = (data) => {
-          if (data.candidate && peerRef.current) {
-            peerRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(console.error);
+        // Listen for ICE candidates — buffer if remoteDesc not set yet
+        const handleIce = async (data) => {
+          if (!data.candidate) return;
+          if (remoteDescSet.current && peerRef.current) {
+            try {
+              await peerRef.current.addIceCandidate(new RTCIceCandidate(data.candidate));
+            } catch (e) {
+              console.error("ICE error:", e);
+            }
+          } else {
+            // Buffer it — will be flushed after setRemoteDescription
+            iceCandidateBuffer.current.push(data.candidate);
           }
         };
 
@@ -85,28 +127,22 @@ export default function VideoCall({ socket, room, username, isInitiator, incomin
         socket.on("ice_candidate", handleIce);
         socket.on("end_call", handleEnd);
 
-        // Cleanup
-        return () => {
+        cleanupFns.push(() => {
           socket.off("answer_call", handleAnswer);
           socket.off("ice_candidate", handleIce);
           socket.off("end_call", handleEnd);
-          stopAll();
-        };
+        });
       })
       .catch((err) => {
-        console.error("Error accessing media devices.", err);
-        stopAll();
+        console.error("getUserMedia error:", err);
+        onEndCall();
       });
 
-    // Cleanup strictly locally on dismount
-    return () => stopAll();
-  }, [socket, room, username, isInitiator]);
-
-  const stopAll = () => {
-    if (stream) stream.getTracks().forEach((track) => track.stop());
-    if (peerRef.current) peerRef.current.close();
-    onEndCall();
-  };
+    return () => {
+      cleanupFns.forEach((fn) => fn());
+      stopAll();
+    };
+  }, []);
 
   const terminateCall = () => {
     socket.emit("end_call", { room });
@@ -114,16 +150,22 @@ export default function VideoCall({ socket, room, username, isInitiator, incomin
   };
 
   const toggleMute = () => {
-    if (stream) {
-      stream.getAudioTracks()[0].enabled = isMuted;
-      setIsMuted(!isMuted);
+    if (localStreamRef.current) {
+      const audioTrack = localStreamRef.current.getAudioTracks()[0];
+      if (audioTrack) {
+        audioTrack.enabled = isMuted; // isMuted=true means currently muted, so re-enable
+        setIsMuted(!isMuted);
+      }
     }
   };
 
   const toggleVideo = () => {
-    if (stream) {
-      stream.getVideoTracks()[0].enabled = isVideoOff;
-      setIsVideoOff(!isVideoOff);
+    if (localStreamRef.current) {
+      const videoTrack = localStreamRef.current.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.enabled = isVideoOff;
+        setIsVideoOff(!isVideoOff);
+      }
     }
   };
 
@@ -131,17 +173,19 @@ export default function VideoCall({ socket, room, username, isInitiator, incomin
     <div className="absolute inset-x-0 inset-y-0 z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center p-4">
       {/* Remote Video (Main) */}
       <div className="relative w-full max-w-3xl aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-white/10 ring-1 ring-white/5">
-        {remoteStream ? (
-          <video
-            playsInline
-            ref={remoteVideoRef}
-            autoPlay
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center">
+        <video
+          playsInline
+          ref={remoteVideoRef}
+          autoPlay
+          className={`w-full h-full object-cover transition-opacity duration-500 ${remoteConnected ? "opacity-100" : "opacity-0"}`}
+        />
+
+        {!remoteConnected && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
             <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
-            <p className="text-gray-400 font-medium">{isInitiator ? "Calling peer..." : "Connecting..."}</p>
+            <p className="text-gray-400 font-medium">
+              {isInitiator ? "Calling peer..." : "Connecting..."}
+            </p>
           </div>
         )}
 
@@ -152,13 +196,13 @@ export default function VideoCall({ socket, room, username, isInitiator, incomin
             muted
             ref={localVideoRef}
             autoPlay
-            className="w-full h-full object-cover mirror-x"
-            style={{ transform: "scaleX(-1)" }} // mirror
+            className="w-full h-full object-cover"
+            style={{ transform: "scaleX(-1)" }}
           />
         </div>
       </div>
 
-      {/* Constraints & Controls */}
+      {/* Controls */}
       <div className="mt-8 flex items-center space-x-6">
         <button
           onClick={toggleMute}
@@ -168,7 +212,7 @@ export default function VideoCall({ socket, room, username, isInitiator, incomin
         >
           {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
         </button>
-        
+
         <button
           onClick={terminateCall}
           className="p-5 bg-red-600 hover:bg-red-500 rounded-full text-white shadow-lg shadow-red-500/30 transform transition-transform hover:scale-105"
