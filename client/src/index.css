@@ -5,7 +5,6 @@
 @layer base {
   body {
     @apply bg-chat-bg text-white font-sans antialiased m-0 p-0 overflow-hidden;
-    touch-action: manipulation;
   }
 }
 
@@ -29,16 +28,4 @@
   .custom-scrollbar::-webkit-scrollbar-thumb {
     @apply bg-white/10 rounded-full hover:bg-white/20 transition-colors;
   }
-
-  /* Safe area utilities for notch/status bar on mobile */
-  .pt-safe {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-  .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  .mt-safe {
-    margin-top: env(safe-area-inset-top, 0px);
-  }
 }
-

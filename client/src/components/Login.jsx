@@ -2,7 +2,7 @@ import { ArrowRight, Lock, User } from "lucide-react";
 
 const Login = ({ username, setUsername, room, setRoom, joinRoom }) => {
   return (
-    <div className="glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden group">
+    <div className="glass-panel rounded-3xl p-8 shadow-2xl relative overflow-hidden group">
       <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 opacity-80" />
       
       <form onSubmit={joinRoom} className="space-y-6 relative z-10">
