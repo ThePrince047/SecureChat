@@ -39,7 +39,7 @@ function App() {
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-600/20 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Absolutely centered main container */}
-      <main className="absolute inset-0 flex items-center justify-center p-4 sm:p-8">
+      <main className="absolute inset-0 flex items-center justify-center p-0 sm:p-8">
         {!showChat ? (
           <div className="w-full max-w-md animate-fade-in flex flex-col justify-center">
             <div className="text-center mb-8">
@@ -48,7 +48,7 @@ function App() {
                   <ShieldAlert className="w-8 h-8 text-white" />
                 </div>
               </div>
-              <h1 className="text-4xl font-bold mb-3 tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400">
+              <h1 className="text-3xl sm:text-4xl font-bold mb-3 tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-400">
                 SecureChat
               </h1>
               <p className="text-gray-400 text-sm max-w-[280px] mx-auto">
@@ -64,7 +64,7 @@ function App() {
             />
           </div>
         ) : (
-          <div className="w-full max-w-4xl h-[90dvh] max-h-[800px] animate-slide-up shadow-2xl rounded-2xl overflow-hidden ring-1 ring-white/10">
+          <div className="w-full h-[100dvh] sm:max-w-4xl sm:h-[90dvh] sm:max-h-[800px] animate-slide-up shadow-2xl sm:rounded-2xl overflow-hidden sm:ring-1 sm:ring-white/10">
             <Chat socket={socket} username={username} room={room} />
           </div>
         )}
