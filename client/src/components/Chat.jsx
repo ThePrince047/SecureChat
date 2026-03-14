@@ -96,9 +96,9 @@ const Chat = ({ socket, username, room }) => {
   const isInCall = callMode !== null;
 
   return (
-    <div className="glass-panel w-full h-full rounded-2xl flex flex-col shadow-2xl border border-white/5 overflow-hidden">
+    <div className="glass-panel w-full h-full rounded-2xl flex flex-col shadow-2xl border border-white/5 overflow-hidden" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
       {/* Header */}
-      <div className="h-14 sm:h-16 px-3 sm:px-6 pt-safe bg-chat-surface/80 border-b border-white/5 flex items-center justify-between shrink-0">
+      <div className="min-h-[3.5rem] sm:min-h-[4rem] px-3 sm:px-6 bg-chat-surface/80 border-b border-white/5 flex items-center justify-between shrink-0">
         <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
           <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-gradient-to-tr from-purple-500 to-blue-500 flex items-center justify-center shadow-lg">
             <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
@@ -246,7 +246,7 @@ const Chat = ({ socket, username, room }) => {
       </div>
 
       {/* Message Input */}
-      <div className="p-2 sm:p-4 bg-chat-surface/50 border-t border-white/5 backdrop-blur-lg relative shrink-0">
+      <div className="p-2 sm:p-4 bg-chat-surface/50 border-t border-white/5 backdrop-blur-lg relative shrink-0" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}>
         {showPicker && (
           <div className="absolute bottom-16 sm:bottom-20 left-2 sm:left-4 z-50">
             <EmojiPicker onEmojiClick={onEmojiClick} theme="dark" height={300} width={280} />
