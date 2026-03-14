@@ -4,8 +4,9 @@ import Login from "./components/Login";
 import Chat from "./components/Chat";
 import { ShieldAlert } from "lucide-react";
 
-// Connect to backend server
-const socket = io.connect("http://localhost:3001");
+// Connect to backend server (uses VITE_SERVER_URL in production, localhost in dev)
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
+const socket = io.connect(SERVER_URL);
 
 function App() {
   const [username, setUsername] = useState("");

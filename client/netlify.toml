@@ -1,0 +1,10 @@
+[build]
+  base    = "client"
+  command = "npm run build"
+  publish = "dist"
+
+# SPA fallback — ensures React Router works on page refresh
+[[redirects]]
+  from   = "/*"
+  to     = "/index.html"
+  status = 200
