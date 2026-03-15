@@ -1,20 +1,30 @@
 import { useState, useEffect, useRef } from "react";
 import { formatTime, cn } from "../utils";
-import { Send, Shield, Zap, Smile, Image as ImageIcon, Video, PhoneIncoming, Phone } from "lucide-react";
+import { Send, Shield, Zap, Smile, Image as ImageIcon, Video, PhoneIncoming, Phone, Users } from "lucide-react";
 import EmojiPicker from "emoji-picker-react";
 import GiphyPicker from "./GiphyPicker";
 import VideoCall from "./VideoCall";
+
+const TYPING_TIMEOUT_MS = 2000;
 
 const Chat = ({ socket, username, room }) => {
   const [currentMessage, setCurrentMessage] = useState("");
   const [messageList, setMessageList] = useState([]);
   const [showPicker, setShowPicker] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
-  
+
   // Video Call State
   const [inCall, setInCall] = useState(false);
   const [incomingCallData, setIncomingCallData] = useState(null);
   const [isInitiator, setIsInitiator] = useState(false);
+
+  // Typing indicator
+  const [peerTyping, setPeerTyping] = useState(false);
+  const typingTimerRef = useRef(null);
+  const isTypingRef = useRef(false);
+
+  // Presence
+  const [peerOnline, setPeerOnline] = useState(false);
 
   const bottomRef = useRef(null);
 
@@ -31,7 +41,6 @@ const Chat = ({ socket, username, room }) => {
       type: "gif",
       time: new Date().toISOString(),
     };
-
     await socket.emit("send_message", messageData);
     setMessageList((list) => [...list, messageData]);
     setShowGifPicker(false);
@@ -40,36 +49,61 @@ const Chat = ({ socket, username, room }) => {
   const sendMessage = async (e) => {
     e?.preventDefault();
     if (currentMessage !== "") {
+      // Stop typing signal when message is sent
+      if (isTypingRef.current) {
+        socket.emit("typing_stop", { room, username });
+        isTypingRef.current = false;
+      }
+      clearTimeout(typingTimerRef.current);
+
       const messageData = {
         room: room,
         author: username,
         message: currentMessage,
         time: new Date().toISOString(),
       };
-
       await socket.emit("send_message", messageData);
       setMessageList((list) => [...list, messageData]);
       setCurrentMessage("");
     }
   };
 
+  const handleInputChange = (e) => {
+    setCurrentMessage(e.target.value);
+
+    // Emit typing_start once per typing burst
+    if (!isTypingRef.current) {
+      socket.emit("typing_start", { room, username });
+      isTypingRef.current = true;
+    }
+
+    // Reset the debounce timer
+    clearTimeout(typingTimerRef.current);
+    typingTimerRef.current = setTimeout(() => {
+      socket.emit("typing_stop", { room, username });
+      isTypingRef.current = false;
+    }, TYPING_TIMEOUT_MS);
+  };
+
   useEffect(() => {
+    // Join room with username so server tracks presence properly
+    socket.emit("join_room", { room, username });
+
     const receiveMessage = (data) => {
       setMessageList((list) => [...list, data]);
-      
       if (document.visibilityState === "hidden" && data.author !== username) {
         if ("Notification" in window && Notification.permission === "granted") {
           const bodyText = data.type === "gif" ? "Sent a GIF" : data.message;
           new Notification(`SecureChat: ${room}`, {
             body: `${data.author}: ${bodyText}`,
-            icon: "/vite.svg"
+            icon: "/vite.svg",
           });
         }
       }
     };
 
     const handleReconnect = () => {
-      socket.emit("join_room", room);
+      socket.emit("join_room", { room, username });
     };
 
     const handleCallUser = (data) => {
@@ -83,22 +117,41 @@ const Chat = ({ socket, username, room }) => {
       setInCall(false);
     };
 
+    // Presence: count > 1 means there's at least one other person in the room
+    const handlePresence = ({ count }) => {
+      setPeerOnline(count > 1);
+    };
+
+    // Typing
+    const handleUserTyping = () => setPeerTyping(true);
+    const handleUserStoppedTyping = () => setPeerTyping(false);
+
     socket.on("receive_message", receiveMessage);
     socket.on("connect", handleReconnect);
     socket.on("call_user", handleCallUser);
     socket.on("end_call", handleEndCall);
+    socket.on("room_presence", handlePresence);
+    socket.on("user_typing", handleUserTyping);
+    socket.on("user_stopped_typing", handleUserStoppedTyping);
 
     return () => {
       socket.off("receive_message", receiveMessage);
       socket.off("connect", handleReconnect);
       socket.off("call_user", handleCallUser);
       socket.off("end_call", handleEndCall);
+      socket.off("room_presence", handlePresence);
+      socket.off("user_typing", handleUserTyping);
+      socket.off("user_stopped_typing", handleUserStoppedTyping);
+
+      // Clean up typing timer & let server know we left
+      clearTimeout(typingTimerRef.current);
+      socket.emit("leave_room", room);
     };
   }, [socket, room, username]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messageList]);
+  }, [messageList, peerTyping]);
 
   return (
     <div className="glass-panel w-full h-full rounded-2xl flex flex-col shadow-2xl border border-white/5 overflow-hidden">
@@ -118,11 +171,32 @@ const Chat = ({ socket, username, room }) => {
             </div>
           </div>
         </div>
+
         <div className="flex items-center gap-3">
+          {/* Peer presence badge */}
+          <div
+            className={cn(
+              "flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full transition-colors duration-500",
+              peerOnline
+                ? "bg-green-500/15 text-green-400"
+                : "bg-white/5 text-gray-500"
+            )}
+          >
+            <div
+              className={cn(
+                "w-1.5 h-1.5 rounded-full",
+                peerOnline ? "bg-green-400 animate-pulse" : "bg-gray-600"
+              )}
+            />
+            <Users className="w-3 h-3" />
+            <span>{peerOnline ? "Peer online" : "Waiting for peer..."}</span>
+          </div>
+
           <div className="hidden sm:flex flex-row items-center space-x-2 text-xs text-gray-400 bg-black/20 px-3 py-1.5 rounded-full">
             <Zap className="w-3 h-3 text-yellow-400" />
             <span>Ephemeral</span>
           </div>
+
           {!inCall && (
             <button
               onClick={() => {
@@ -139,17 +213,17 @@ const Chat = ({ socket, username, room }) => {
       </div>
 
       {inCall && (
-        <VideoCall 
-          socket={socket} 
-          room={room} 
-          username={username} 
-          isInitiator={isInitiator} 
+        <VideoCall
+          socket={socket}
+          room={room}
+          username={username}
+          isInitiator={isInitiator}
           incomingOffer={incomingCallData?.offer}
           incomingCaller={incomingCallData?.from}
           onEndCall={() => {
             setInCall(false);
             setIncomingCallData(null);
-          }} 
+          }}
         />
       )}
 
@@ -166,7 +240,7 @@ const Chat = ({ socket, username, room }) => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button 
+            <button
               onClick={() => {
                 socket.emit("end_call", { room });
                 setIncomingCallData(null);
@@ -175,7 +249,7 @@ const Chat = ({ socket, username, room }) => {
             >
               Decline
             </button>
-            <button 
+            <button
               onClick={() => {
                 setInCall(true);
                 setIsInitiator(false);
@@ -246,6 +320,18 @@ const Chat = ({ socket, username, room }) => {
             );
           })
         )}
+
+        {/* Typing indicator bubble */}
+        {peerTyping && (
+          <div className="flex justify-start animate-slide-up">
+            <div className="bg-chat-receiver border border-white/5 rounded-2xl rounded-bl-sm px-4 py-3 shadow-md flex items-center gap-1.5">
+              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:0ms]" />
+              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:150ms]" />
+              <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce [animation-delay:300ms]" />
+            </div>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
 
@@ -280,7 +366,7 @@ const Chat = ({ socket, username, room }) => {
           >
             <Smile className="w-5 h-5" />
           </button>
-          
+
           <button
             type="button"
             onClick={() => {
@@ -297,7 +383,7 @@ const Chat = ({ socket, username, room }) => {
             type="text"
             value={currentMessage}
             placeholder="Type a secure message..."
-            onChange={(e) => setCurrentMessage(e.target.value)}
+            onChange={handleInputChange}
             className="flex-1 bg-transparent border-none outline-none text-white px-3 py-3 placeholder-gray-500 text-sm"
           />
           <button

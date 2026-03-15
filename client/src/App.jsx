@@ -27,7 +27,8 @@ function App() {
   const joinRoom = (e) => {
     e?.preventDefault();
     if (username !== "" && room !== "") {
-      socket.emit("join_room", room);
+      // join_room is now emitted by Chat.jsx with { room, username }
+      // so server-side presence tracking works correctly.
       setShowChat(true);
     }
   };
