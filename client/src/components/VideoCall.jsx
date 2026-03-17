@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
 
-// STUN + free TURN servers (Open Relay) — required for production NAT traversal
+// STUN + TURN servers for NAT traversal.
+// Uses multiple providers so at least one relay works across different networks.
 const ICE_SERVERS = {
   iceServers: [
+    // Google STUN (works for non-symmetric NAT)
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun2.l.google.com:19302" },
+    { urls: "stun:stun3.l.google.com:19302" },
+    { urls: "stun:stun4.l.google.com:19302" },
+    // FreeST UN / FreeTURN — reliable free relay for cross-network calls
+    {
+      urls: [
+        "turn:freestun.net:3479",
+        "turns:freestun.net:5350",
+      ],
+      username: "free",
+      credential: "free",
+    },
+    // Open Relay (backup)
     {
       urls: [
         "turn:openrelay.metered.ca:80",
@@ -17,6 +32,8 @@ const ICE_SERVERS = {
     },
   ],
   iceCandidatePoolSize: 10,
+  bundlePolicy: "max-bundle",
+  rtcpMuxPolicy: "require",
 };
 
 export default function VideoCall({
@@ -128,27 +145,39 @@ export default function VideoCall({
 
       peer.onconnectionstatechange = () => {
         const state = peer.connectionState;
-        console.log("Connection state:", state);
+        console.log("[WebRTC] Connection state:", state);
         if (state === "connected") {
           if (isMounted) setConnectionStatus("connected");
         } else if (state === "failed" || state === "closed") {
           if (isMounted) {
             setConnectionStatus("failed");
-            // Give user a moment to see the state, then end
             setTimeout(() => {
               if (isMounted) terminateCall();
             }, 1500);
           }
-        } else if (state === "disconnected") {
-          if (isMounted) setConnectionStatus("failed");
         }
+        // 'disconnected' is often transient (network hiccup), don't end immediately
       };
 
       peer.oniceconnectionstatechange = () => {
-        console.log("ICE connection state:", peer.iceConnectionState);
-        if (peer.iceConnectionState === "failed") {
+        const iceState = peer.iceConnectionState;
+        console.log("[WebRTC] ICE state:", iceState);
+        if (iceState === "failed") {
+          console.warn("[WebRTC] ICE failed — restarting ICE and retrying TURN relay...");
+          // restartIce triggers new candidate gathering using TURN
           peer.restartIce?.();
+          // Initiator must send a new offer to drive the re-negotiation
+          if (isInitiator && peer.signalingState === "stable") {
+            peer.createOffer({ iceRestart: true })
+              .then((offer) => peer.setLocalDescription(offer))
+              .then(() => socket.emit("call_user", { room, offer: peer.localDescription, from: username }))
+              .catch((e) => console.error("[WebRTC] ICE restart offer failed:", e));
+          }
         }
+      };
+
+      peer.onicegatheringstatechange = () => {
+        console.log("[WebRTC] ICE gathering state:", peer.iceGatheringState);
       };
 
       // Initiator: create offer once
@@ -217,14 +246,35 @@ export default function VideoCall({
         if (isMounted) stopAll();
       };
 
+      // Handle mid-call re-offers (ICE restart from initiator side)
+      const handleCallUser = async (data) => {
+        if (!isInitiator && data.offer && peerRef.current) {
+          console.log("[WebRTC] Received re-offer for ICE restart");
+          try {
+            await peerRef.current.setRemoteDescription(
+              new RTCSessionDescription(data.offer)
+            );
+            remoteDescSet.current = true;
+            await flushIceCandidates();
+            const answer = await peerRef.current.createAnswer();
+            await peerRef.current.setLocalDescription(answer);
+            socket.emit("answer_call", { room, answer, to: data.from });
+          } catch (err) {
+            console.warn("[WebRTC] Re-offer handling error:", err);
+          }
+        }
+      };
+
       socket.on("answer_call", handleAnswer);
       socket.on("ice_candidate", handleIce);
       socket.on("end_call", handleEnd);
+      socket.on("call_user", handleCallUser);
 
       cleanupRef.current = () => {
         socket.off("answer_call", handleAnswer);
         socket.off("ice_candidate", handleIce);
         socket.off("end_call", handleEnd);
+        socket.off("call_user", handleCallUser);
       };
     };
 
