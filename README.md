@@ -28,7 +28,15 @@ In a direct conversation, the phone and camera buttons call the other participan
 
 ## Deployment
 
-Serve the built client and API on one HTTPS origin behind a reverse proxy that forwards WebSocket upgrades and polling at /socket.io/. Set the server environment variable CLIENT_ORIGIN to the exact frontend origin, including scheme and port and without a trailing slash. Separate multiple allowed origins with commas. For separate frontend hosting, set VITE_SERVER_URL to the HTTPS API origin before building. Localhost links only work on the same machine.
+**One host** — Build the client and start the Node server as above. Leave `VITE_SERVER_URL` unset. Preserve the public Host header and forward both WebSocket upgrades and HTTP polling at `/socket.io/`. If the proxy rewrites Host, set `CLIENT_ORIGIN` to the public HTTPS origin.
+
+**Separate hosts** — A static frontend such as Netlify also needs a running Node server. For example, if your app is at `https://chat.example.com` and the server is at `https://api.example.com`, use the following settings with your own domains.
+
+1. Set `CLIENT_ORIGIN=https://chat.example.com` on the Node server and restart it.
+2. Set `VITE_SERVER_URL=https://api.example.com` on the frontend build host, then rebuild and redeploy the frontend. Use the origin without a path.
+3. Open `https://api.example.com/healthz` and check for JSON containing `"service":"SecureChat"`. Check `/socket.io/?EIO=4&transport=polling` on that server for a response beginning with `0{`. HTML usually means a static fallback intercepted the request.
+
+**Other devices** — Open the public HTTPS address on both devices before creating an invitation. A localhost link points back to the device opening it. For local network development, use a reachable LAN address on a trusted network and ensure the backend listens on that interface. Calls require HTTPS outside localhost.
 
 Set the following environment variables on the Node process. The server does not automatically load a .env file.
 
@@ -36,7 +44,8 @@ Set the following environment variables on the Node process. The server does not
 | --- | --- |
 | PORT | HTTP port, default 3001 |
 | CHAT_DB | Persistent SQLite file, default server/chat.sqlite |
-| CLIENT_ORIGIN | Allowed browser origins, defaults to localhost and 127.0.0.1 for Vite and the server |
+| CLIENT_ORIGIN | Comma-separated browser origins. When set, replaces the defaults of matching the requested host and local Vite on port 5173. |
+| CHAT_HOST | Optional server bind address. Use 127.0.0.1 to restrict access to this computer. |
 | STUN_URL | Defaults to stun:stun.l.google.com:19302 |
 | TURN_URL | Comma-separated TURN endpoints, e.g. turns:relay.example.com:5349 |
 | TURN_SECRET | Server-only shared secret for a TURN REST-compatible relay |

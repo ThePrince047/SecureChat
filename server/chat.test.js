@@ -127,3 +127,63 @@ test(
     );
   },
 );
+
+async function startServer(t, origin = "") {
+  const child = spawn(process.execPath, [require.resolve("./index")], {
+    env: {
+      ...process.env,
+      CLIENT_ORIGIN: origin,
+      CHAT_HOST: "127.0.0.1",
+      PORT: "0",
+      CHAT_DB: ":memory:",
+    },
+  });
+  t.after(() => child.kill());
+  const [line] = await once(child.stdout, "data");
+  return "http://127.0.0.1:" + String(line).trim().split(" ").at(-1);
+}
+function handshake(t, url, origin, transport) {
+  const socket = io(url, {
+    auth: { key: randomBytes(32).toString("hex") },
+    extraHeaders: { Origin: origin },
+    transports: [transport],
+    reconnection: false,
+    timeout: 3000,
+  });
+  t.after(() => socket.close());
+  return new Promise((resolve, reject) => {
+    socket.once("ready", resolve);
+    socket.once("connect_error", reject);
+  });
+}
+test(
+  "same-host and split hosting enforce allowed origins",
+  { timeout: 15000 },
+  async (t) => {
+    const local = await startServer(t);
+    const split = await startServer(
+      t,
+      " https://example.test/, https://chat.example.test/ ",
+    );
+    for (const transport of ["polling", "websocket"]) {
+      await handshake(t, local, local, transport);
+      await handshake(t, local, local.replace("http:", "https:"), transport);
+      await handshake(t, split, "https://chat.example.test", transport);
+      await assert.rejects(
+        handshake(t, local, "https://untrusted.example.test", transport),
+      );
+      await assert.rejects(handshake(t, split, split, transport));
+      await assert.rejects(
+        handshake(t, split, "https://chat.example.test.other.test", transport),
+      );
+    }
+    const response = await fetch(
+      split + "/socket.io/?EIO=4&transport=polling",
+      { headers: { Origin: "https://chat.example.test" } },
+    );
+    assert.equal(
+      response.headers.get("access-control-allow-origin"),
+      "https://chat.example.test",
+    );
+  },
+);

@@ -16,7 +16,15 @@ import {
   X,
   Users,
 } from "lucide-react";
-import { gif, time, day, label, request, socket } from "../data";
+import {
+  gif,
+  time,
+  day,
+  label,
+  request,
+  socket,
+  retryConnection,
+} from "../data";
 import GiphyPicker from "./GiphyPicker";
 export function Avatar({ room: r, name = "", size = 46 }) {
   return (
@@ -162,6 +170,7 @@ export default function Chat({
     }
   }
   async function send(body, kind = "text") {
+    if (!connected) return retryConnection();
     if (!body.trim() || sending.current) return;
     sticky.current = true;
     if (body.length > 750000)
@@ -290,6 +299,7 @@ export default function Chat({
       {!connected && (
         <div className="disconnected" role="status">
           Reconnecting… Your draft will stay here.
+          <button onClick={retryConnection}>Retry now</button>
         </div>
       )}
       {query !== null && (
@@ -449,7 +459,7 @@ export default function Chat({
             }}
             onChange={(e) => {
               edit(e.target.value);
-              if (Date.now() - lastType.current > 1200) {
+              if (connected && Date.now() - lastType.current > 1200) {
                 lastType.current = Date.now();
                 request("typing", { id }).catch(() => {});
               }

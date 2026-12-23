@@ -11,17 +11,37 @@ const path = require("node:path");
 const app = express();
 const server = require("node:http").createServer(app);
 const port = process.env.PORT || 3001;
-const origins = (
-  process.env.CLIENT_ORIGIN ||
-  "http://localhost:5173,http://localhost:" +
-    port +
-    ",http://127.0.0.1:5173,http://127.0.0.1:" +
-    port
-).split(",");
+const configured = process.env.CLIENT_ORIGIN?.trim();
+const origins = new Set(
+  (configured || "http://localhost:5173,http://127.0.0.1:5173")
+    .split(",")
+    .filter((value) => value.trim())
+    .map((value) => {
+      const url = new URL(value.trim());
+      if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.pathname !== "/" ||
+        url.search ||
+        url.hash
+      )
+        throw Error("CLIENT_ORIGIN must contain only HTTP(S) origins");
+      return url.origin;
+    }),
+);
+function allowsOrigin(req) {
+  const { origin, host } = req.headers;
+  if (!origin || origins.has(origin)) return true;
+  // A configured allowlist takes precedence. Otherwise allow the site
+  // serving this app, including TLS terminated by a Host-preserving proxy.
+  if (configured || !host) return false;
+  return origin === "https://" + host || origin === "http://" + host;
+}
 const io = new Server(server, {
-  cors: { origin: origins },
-  allowRequest: (req, cb) =>
-    cb(null, !req.headers.origin || origins.includes(req.headers.origin)),
+  cors: (req, done) =>
+    done(null, { origin: allowsOrigin(req) && !!req.headers.origin }),
+  allowRequest: (req, cb) => cb(null, allowsOrigin(req)),
   maxHttpBufferSize: 800000,
 });
 app.disable("x-powered-by");
@@ -34,6 +54,7 @@ app.use((req, res, next) => {
   });
   next();
 });
+app.get("/healthz", (_, res) => res.json({ service: "SecureChat", ok: true }));
 app.use(express.static(path.join(__dirname, "../client/dist")));
 const db = new DatabaseSync(
   process.env.CHAT_DB || path.join(__dirname, "chat.sqlite"),

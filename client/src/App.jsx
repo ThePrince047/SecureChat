@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import Chat, { Avatar } from "./components/Chat";
 import VideoCall from "./components/VideoCall";
-import { request, socket, label, time, day } from "./data";
+import { request, socket, label, time, day, retryConnection } from "./data";
 const invitation = location.hash.slice(1);
 const desktop = window.matchMedia("(min-width:761px)");
 function App() {
@@ -45,6 +45,7 @@ function App() {
     [outgoing, dial] = useState(null),
     [toast, show] = useState("");
   const timer = useRef();
+  const [connectionIssue, setConnectionIssue] = useState("");
   const [wide, resize] = useState(desktop.matches);
   useEffect(() => {
     const update = () => resize(desktop.matches);
@@ -59,9 +60,10 @@ function App() {
   useEffect(() => {
     function ready({ me, rooms }) {
       connect(true);
+      setConnectionIssue("");
       setMe(me);
       setRooms(rooms);
-      rename(me.name);
+      rename((draft) => draft || me.name);
     }
     function room(r) {
       setRooms((old) =>
@@ -75,10 +77,31 @@ function App() {
       modal(null);
       notify("You are no longer in this group.");
     }
-    function disconnected() {
+    function disconnected(reason) {
       connect(false);
+      setConnectionIssue(
+        navigator.onLine ? "Reconnecting…" : "You’re offline.",
+      );
+      if (reason === "io server disconnect") retryConnection();
     }
+    function failed(error) {
+      connect(false);
+      setConnectionIssue(
+        !navigator.onLine
+          ? "You’re offline."
+          : error.message === "Invalid session"
+            ? "The server rejected this session."
+            : "Chat server unavailable. Retrying…",
+      );
+    }
+    function resume() {
+      if (!document.hidden && navigator.onLine) retryConnection();
+    }
+    window.addEventListener("online", resume);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", resume);
     socket
+      .on("connect_error", failed)
       .on("removed", removed)
       .on("ready", ready)
       .on("room", room)
@@ -86,7 +109,11 @@ function App() {
       .on("disconnect", disconnected)
       .connect();
     return () => {
+      window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", resume);
       socket
+        .off("connect_error", failed)
         .off("removed", removed)
         .off("ready", ready)
         .off("room", room)
@@ -199,6 +226,7 @@ function App() {
   }
   async function submit(e) {
     e.preventDefault();
+    if (!connected) return retryConnection();
     wait(true);
     fail("");
     try {
@@ -247,7 +275,11 @@ function App() {
             SecureChat
             <div className="grow" />
             <small className={connected ? "connected" : ""} role="status">
-              {connected ? "Connected" : "Connecting…"}
+              {connected
+                ? "Connected"
+                : connectionIssue
+                  ? "Offline"
+                  : "Connecting…"}
             </small>
             <button title="Switch theme" onClick={toggle}>
               {dark ? <Sun /> : <Moon />}
@@ -257,6 +289,12 @@ function App() {
             </button>
           </div>
           <div className="onboard">
+            {connectionIssue && (
+              <div className="disconnected" role="status">
+                {connectionIssue}{" "}
+                <button onClick={retryConnection}>Retry now</button>
+              </div>
+            )}
             <svg
               className="welcomeArt"
               viewBox="0 0 168 116"
@@ -602,7 +640,10 @@ function App() {
                   </button>
                   {current.owner === me.id &&
                   (current.title || current.people.length === 1) ? (
-                    <button disabled={working} className="primary">
+                    <button
+                      disabled={working || !connected}
+                      className="primary"
+                    >
                       Replace invitation link
                     </button>
                   ) : null}
@@ -639,7 +680,7 @@ function App() {
                 </>
               )}
               {["profile", "new", "join"].includes(dialog) && (
-                <button disabled={working} className="primary">
+                <button disabled={working || !connected} className="primary">
                   {working
                     ? "Connecting…"
                     : dialog === "profile"
@@ -661,6 +702,14 @@ function App() {
                   <Link2 />
                   Join with a link
                 </button>
+              )}
+              {!connected && (
+                <div role="status" className="disconnected">
+                  {connectionIssue || "Connecting…"}{" "}
+                  <button type="button" onClick={retryConnection}>
+                    Retry now
+                  </button>
+                </div>
               )}
               {error && <p role="alert">{error}</p>}
             </form>

@@ -3,10 +3,18 @@ const key = (localStorage.deviceKey ||= Array.from(
   crypto.getRandomValues(new Uint8Array(32)),
   (v) => v.toString(16).padStart(2, "0"),
 ).join(""));
-export const socket = io(import.meta.env.VITE_SERVER_URL || location.origin, {
+const endpoint = import.meta.env.VITE_SERVER_URL?.trim() || location.origin;
+export const socket = io(endpoint, {
   auth: { key },
   autoConnect: false,
+  transports: ["polling", "websocket"],
+  tryAllTransports: true,
+  reconnectionDelay: 800,
+  reconnectionDelayMax: 5000,
 });
+export function retryConnection() {
+  if (!socket.connected) socket.connect();
+}
 export async function request(event, data) {
   if (!socket.connected)
     throw Error(
