@@ -1,411 +1,221 @@
-import { useEffect, useRef, useState } from "react";
-import { PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
+﻿import { useRef, useState, useEffect } from "react";
+import { Video, VideoOff, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
+import { request, socket } from "../data";
 
-// STUN + TURN servers for NAT traversal.
-// Uses multiple providers so at least one relay works across different networks.
-const ICE_SERVERS = {
-  iceServers: [
-    // Google STUN (works for non-symmetric NAT)
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:stun3.l.google.com:19302" },
-    { urls: "stun:stun4.l.google.com:19302" },
-    // FreeST UN / FreeTURN — reliable free relay for cross-network calls
-    {
-      urls: [
-        "turn:freestun.net:3479",
-        "turns:freestun.net:5350",
-      ],
-      username: "free",
-      credential: "free",
-    },
-    // Open Relay (backup)
-    {
-      urls: [
-        "turn:openrelay.metered.ca:80",
-        "turn:openrelay.metered.ca:443",
-        "turns:openrelay.metered.ca:443",
-      ],
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-  ],
-  iceCandidatePoolSize: 10,
-  bundlePolicy: "max-bundle",
-  rtcpMuxPolicy: "require",
-};
-
-export default function VideoCall({
-  socket,
-  room,
-  username,
-  isInitiator,
-  incomingOffer,
-  incomingCaller,
-  onEndCall,
-}) {
-  const [isMuted, setIsMuted] = useState(false);
-  const [isVideoOff, setIsVideoOff] = useState(false);
-  const [remoteStream, setRemoteStream] = useState(null);
-  const [connectionStatus, setConnectionStatus] = useState("connecting"); // 'connecting' | 'connected' | 'failed'
-
-  const localVideoRef = useRef(null);
-  const remoteVideoRef = useRef(null);
-  const peerRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const iceCandidateBuffer = useRef([]);
-  const remoteDescSet = useRef(false);
-  const offerSent = useRef(false); // guard against duplicate offers
-  const cleanupRef = useRef(null);
-
-  // Attach remote stream to video element whenever it changes
+export default function VideoCall({ outgoing, clear, notify }) {
+  const [view, set] = useState(null);
+  const controller = useRef(),
+    session = useRef(null),
+    remote = useRef(),
+    local = useRef();
   useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
+    function show(c, patch) {
+      if (session.current === c) set({ ...Object.assign(c, patch) });
     }
-  }, [remoteStream]);
-
-  const flushIceCandidates = async () => {
-    const peer = peerRef.current;
-    if (!peer) return;
-    for (const candidate of iceCandidateBuffer.current) {
-      try {
-        await peer.addIceCandidate(new RTCIceCandidate(candidate));
-      } catch (e) {
-        console.warn("ICE flush error:", e);
-      }
+    function stop(reason, send = true) {
+      const c = session.current;
+      if (!c) return;
+      session.current = null;
+      if (send && c.id)
+        request("signal", { id: c.id, type: "end" }).catch(() => {});
+      clearTimeout(c.timeout);
+      c.pc?.close();
+      c.stream?.getTracks().forEach((t) => t.stop());
+      set(null);
+      if (reason) notify(reason);
     }
-    iceCandidateBuffer.current = [];
-  };
-
-  const stopAll = () => {
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    if (peerRef.current) {
-      peerRef.current.close();
-      peerRef.current = null;
-    }
-    onEndCall();
-  };
-
-  const terminateCall = () => {
-    socket.emit("end_call", { room });
-    stopAll();
-  };
-
-  useEffect(() => {
-    let isMounted = true;
-
-    const setup = async () => {
-      let stream;
-      try {
-        // Try video+audio first, fall back to audio-only
+    function create(info) {
+      const c = { ...info, pending: [], stop };
+      session.current = c;
+      c.signal = (type, data) =>
+        request("signal", { id: c.id, type, data }).catch((e) => {
+          if (session.current === c) stop(e.message);
+        });
+      c.start = async () => {
+        show(c, { status: "Requesting devices…" });
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        } catch {
-          console.warn("Video unavailable, falling back to audio-only.");
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        }
-      } catch (err) {
-        console.error("getUserMedia error:", err);
-        if (isMounted) onEndCall();
-        return;
-      }
-
-      if (!isMounted) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-
-      localStreamRef.current = stream;
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-
-      const peer = new RTCPeerConnection(ICE_SERVERS);
-      peerRef.current = peer;
-
-      stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-
-      // Remote track
-      peer.ontrack = (event) => {
-        if (isMounted) {
-          console.log("ontrack fired", event.streams);
-          setRemoteStream(event.streams[0]);
-          setConnectionStatus("connected");
-        }
-      };
-
-      peer.onicecandidate = (event) => {
-        if (event.candidate) {
-          socket.emit("ice_candidate", { room, candidate: event.candidate });
-        }
-      };
-
-      peer.onconnectionstatechange = () => {
-        const state = peer.connectionState;
-        console.log("[WebRTC] Connection state:", state);
-        if (state === "connected") {
-          if (isMounted) setConnectionStatus("connected");
-        } else if (state === "failed" || state === "closed") {
-          if (isMounted) {
-            setConnectionStatus("failed");
-            setTimeout(() => {
-              if (isMounted) terminateCall();
-            }, 1500);
-          }
-        }
-        // 'disconnected' is often transient (network hiccup), don't end immediately
-      };
-
-      peer.oniceconnectionstatechange = () => {
-        const iceState = peer.iceConnectionState;
-        console.log("[WebRTC] ICE state:", iceState);
-        if (iceState === "failed") {
-          console.warn("[WebRTC] ICE failed — restarting ICE and retrying TURN relay...");
-          // restartIce triggers new candidate gathering using TURN
-          peer.restartIce?.();
-          // Initiator must send a new offer to drive the re-negotiation
-          if (isInitiator && peer.signalingState === "stable") {
-            peer.createOffer({ iceRestart: true })
-              .then((offer) => peer.setLocalDescription(offer))
-              .then(() => socket.emit("call_user", { room, offer: peer.localDescription, from: username }))
-              .catch((e) => console.error("[WebRTC] ICE restart offer failed:", e));
-          }
-        }
-      };
-
-      peer.onicegatheringstatechange = () => {
-        console.log("[WebRTC] ICE gathering state:", peer.iceGatheringState);
-      };
-
-      // Initiator: create offer once
-      if (isInitiator && !offerSent.current) {
-        offerSent.current = true;
-        try {
-          const offer = await peer.createOffer({
-            offerToReceiveVideo: true,
-            offerToReceiveAudio: true,
+          if (!navigator.mediaDevices)
+            throw Error("Calls require HTTPS or localhost.");
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: c.video,
           });
-          await peer.setLocalDescription(offer);
-          socket.emit("call_user", { room, offer, from: username });
-        } catch (err) {
-          console.error("Offer creation error:", err);
+          if (session.current !== c) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          c.stream = stream;
+          local.current.srcObject = stream;
+          const iceServers = await request("iceServers", { room: c.room });
+          if (session.current !== c) return;
+          const pc = (c.pc = new RTCPeerConnection({ iceServers }));
+          for (const track of stream.getTracks()) pc.addTrack(track, stream);
+          pc.ontrack = (e) => {
+            if (session.current === c) remote.current.srcObject = e.streams[0];
+          };
+          pc.onicecandidate = (e) => {
+            if (e.candidate && session.current === c)
+              c.signal("ice", e.candidate);
+          };
+          pc.onconnectionstatechange = () => {
+            if (session.current !== c) return;
+            if (pc.connectionState === "connected") {
+              clearTimeout(c.timeout);
+              show(c, { status: "Connected" });
+            }
+            if (pc.connectionState === "failed")
+              stop(
+                "Call connection failed. Check your network or TURN configuration.",
+              );
+            if (pc.connectionState === "disconnected") {
+              show(c, { status: "Reconnecting…" });
+              watch(c);
+            }
+          };
+          if (c.incoming) {
+            show(c, { status: "Connecting…" });
+            watch(c);
+            await c.signal("accept");
+          } else {
+            show(c, { status: "Ringing…" });
+            c.id = await request("ring", { id: c.room, video: c.video });
+            if (session.current !== c) c.signal("end");
+          }
+        } catch (e) {
+          if (session.current === c)
+            stop(
+              e.name === "NotAllowedError"
+                ? "Allow microphone and camera access to call."
+                : e.message,
+            );
         }
+      };
+      show(c, { status: info.incoming ? "Incoming call" : "Calling…" });
+      if (!info.incoming) c.start();
+    }
+    function watch(c) {
+      clearTimeout(c.timeout);
+      c.timeout = setTimeout(() => {
+        if (session.current === c) stop("Call timed out. Check your network.");
+      }, 25000);
+    }
+    async function signal({ type, id, data }) {
+      const c = session.current;
+      if (!c || c.id !== id) return;
+      const pc = c.pc;
+      try {
+        if (type === "ice") {
+          if (pc.remoteDescription) await pc.addIceCandidate(data);
+          else c.pending.push(data);
+          return;
+        }
+        if (type === "accept") {
+          show(c, { status: "Connecting…" });
+          watch(c);
+          await pc.setLocalDescription(await pc.createOffer());
+          await c.signal("offer", pc.localDescription);
+          return;
+        }
+        await pc.setRemoteDescription(data);
+        if (type === "offer") {
+          await pc.setLocalDescription(await pc.createAnswer());
+          await c.signal("answer", pc.localDescription);
+        }
+        for (const ice of c.pending) await pc.addIceCandidate(ice);
+        c.pending = [];
+      } catch {
+        if (session.current === c) stop("Could not connect the call.");
       }
-
-      // Receiver: set remote description + create answer
-      if (!isInitiator && incomingOffer) {
-        try {
-          await peer.setRemoteDescription(new RTCSessionDescription(incomingOffer));
-          remoteDescSet.current = true;
-          await flushIceCandidates();
-          const answer = await peer.createAnswer();
-          await peer.setLocalDescription(answer);
-          socket.emit("answer_call", { room, answer, to: incomingCaller });
-        } catch (err) {
-          console.error("Answer creation error:", err);
-        }
-      }
-
-      // ── Socket event handlers ──────────────────────────────────────────────
-
-      const handleAnswer = async (data) => {
-        if (!isInitiator || !data.answer || !peerRef.current) return;
-        // Avoid setting remote description if already set
-        if (peerRef.current.signalingState === "have-local-offer") {
-          try {
-            await peerRef.current.setRemoteDescription(
-              new RTCSessionDescription(data.answer)
-            );
-            remoteDescSet.current = true;
-            await flushIceCandidates();
-          } catch (err) {
-            console.warn("setRemoteDescription (answer) error:", err);
-          }
-        }
-      };
-
-      const handleIce = async (data) => {
-        if (!data.candidate) return;
-        if (remoteDescSet.current && peerRef.current) {
-          try {
-            await peerRef.current.addIceCandidate(
-              new RTCIceCandidate(data.candidate)
-            );
-          } catch (e) {
-            console.warn("ICE candidate error:", e);
-          }
-        } else {
-          iceCandidateBuffer.current.push(data.candidate);
-        }
-      };
-
-      const handleEnd = () => {
-        if (isMounted) stopAll();
-      };
-
-      // Handle mid-call re-offers (ICE restart from initiator side)
-      const handleCallUser = async (data) => {
-        if (!isInitiator && data.offer && peerRef.current) {
-          console.log("[WebRTC] Received re-offer for ICE restart");
-          try {
-            await peerRef.current.setRemoteDescription(
-              new RTCSessionDescription(data.offer)
-            );
-            remoteDescSet.current = true;
-            await flushIceCandidates();
-            const answer = await peerRef.current.createAnswer();
-            await peerRef.current.setLocalDescription(answer);
-            socket.emit("answer_call", { room, answer, to: data.from });
-          } catch (err) {
-            console.warn("[WebRTC] Re-offer handling error:", err);
-          }
-        }
-      };
-
-      socket.on("answer_call", handleAnswer);
-      socket.on("ice_candidate", handleIce);
-      socket.on("end_call", handleEnd);
-      socket.on("call_user", handleCallUser);
-
-      cleanupRef.current = () => {
-        socket.off("answer_call", handleAnswer);
-        socket.off("ice_candidate", handleIce);
-        socket.off("end_call", handleEnd);
-        socket.off("call_user", handleCallUser);
-      };
-    };
-
-    setup();
-
+    }
+    function incoming(info) {
+      if (session.current)
+        request("signal", { id: info.id, type: "end" }).catch(() => {});
+      else create({ ...info, incoming: true });
+    }
+    function ended({ id, reason }) {
+      if (session.current?.id === id) stop(reason, false);
+    }
+    function disconnect() {
+      stop("Disconnected", false);
+    }
+    function dial(info) {
+      if (!session.current) create(info);
+    }
+    socket
+      .on("incoming", incoming)
+      .on("signal", signal)
+      .on("ended", ended)
+      .on("disconnect", disconnect);
+    controller.current = dial;
     return () => {
-      isMounted = false;
-      cleanupRef.current?.();
-      // Only stop tracks; don't call onEndCall from cleanup to avoid double-firing
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
-      }
-      if (peerRef.current) {
-        peerRef.current.close();
-        peerRef.current = null;
-      }
+      socket
+        .off("incoming", incoming)
+        .off("signal", signal)
+        .off("ended", ended)
+        .off("disconnect", disconnect);
+      stop();
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const toggleMute = () => {
-    const audioTrack = localStreamRef.current?.getAudioTracks()[0];
-    if (audioTrack) {
-      audioTrack.enabled = isMuted; // toggle: if was muted, enable; if was on, disable
-      setIsMuted(!isMuted);
+  }, [notify]);
+  useEffect(() => {
+    if (outgoing) {
+      controller.current(outgoing);
+      clear(null);
     }
-  };
-
-  const toggleVideo = () => {
-    const videoTrack = localStreamRef.current?.getVideoTracks()[0];
-    if (videoTrack) {
-      videoTrack.enabled = isVideoOff;
-      setIsVideoOff(!isVideoOff);
-    }
-  };
-
-  const statusLabel = () => {
-    if (connectionStatus === "failed") return "Connection lost. Ending call...";
-    if (connectionStatus === "connected") return null;
-    return isInitiator ? "Calling peer..." : "Connecting...";
-  };
-
+  }, [outgoing, clear]);
+  if (!view) return null;
+  function toggle(kind) {
+    const track = view.stream.getTracks().find((t) => t.kind === kind);
+    track.enabled = !track.enabled;
+    session.current[kind + "Off"] = !track.enabled;
+    set({ ...session.current });
+  }
   return (
-    <div className="absolute inset-x-0 inset-y-0 z-50 bg-chat-bg/95 backdrop-blur-xl flex flex-col items-center justify-center p-4">
-      {/* Remote Video (Main) */}
-      <div className="relative w-full max-w-3xl aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-white/10 ring-1 ring-white/5">
+    <div className="shade">
+      <section className="call">
         <video
-          playsInline
-          ref={remoteVideoRef}
+          ref={remote}
           autoPlay
-          className={`w-full h-full object-cover transition-opacity duration-500 ${remoteStream ? "opacity-100" : "opacity-0"}`}
+          playsInline
+          controls={false}
+          hidden={!view.video || view.status !== "Connected"}
         />
-
-        {!remoteStream && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-            {connectionStatus === "failed" ? (
-              <>
-                <div className="w-16 h-16 rounded-full bg-red-500/20 flex items-center justify-center">
-                  <PhoneOff className="w-8 h-8 text-red-400" />
-                </div>
-                <p className="text-red-400 font-medium">{statusLabel()}</p>
-              </>
-            ) : (
-              <>
-                <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                <p className="text-gray-400 font-medium">{statusLabel()}</p>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Connection quality indicator when connected */}
-        {remoteStream && connectionStatus === "connected" && (
-          <div className="absolute top-3 left-3 bg-black/50 backdrop-blur-sm rounded-full px-3 py-1 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-            <span className="text-xs text-green-400 font-medium">Live</span>
-          </div>
-        )}
-
-        {/* Local Video (PiP) */}
-        <div className="absolute bottom-4 right-4 w-32 aspect-video bg-gray-900 rounded-xl overflow-hidden shadow-2xl border-2 border-white/20 z-10">
-          <video
-            playsInline
-            muted
-            ref={localVideoRef}
-            autoPlay
-            className="w-full h-full object-cover"
-            style={{ transform: "scaleX(-1)" }}
-          />
-          {isVideoOff && (
-            <div className="absolute inset-0 flex items-center justify-center bg-gray-900">
-              <VideoOff className="w-6 h-6 text-gray-500" />
-            </div>
+        <video
+          ref={local}
+          muted
+          autoPlay
+          playsInline
+          hidden={!view.video || view.videoOff}
+        />
+        <h2>{view.name}</h2>
+        <p>
+          {view.video ? "Video" : "Audio"} · {view.status}
+        </p>
+        <div className="row">
+          {view.status === "Incoming call" && (
+            <button title="Accept call" className="accept" onClick={view.start}>
+              <Phone />
+            </button>
           )}
+          {view.stream && (
+            <>
+              <button
+                title={view.audioOff ? "Unmute" : "Mute"}
+                onClick={() => toggle("audio")}
+              >
+                {view.audioOff ? <MicOff /> : <Mic />}
+              </button>
+              {view.video && (
+                <button title="Toggle camera" onClick={() => toggle("video")}>
+                  {view.videoOff ? <VideoOff /> : <Video />}
+                </button>
+              )}
+            </>
+          )}
+          <button className="hang" title="End call" onClick={() => view.stop()}>
+            <PhoneOff />
+          </button>
         </div>
-      </div>
-
-      {/* Controls */}
-      <div className="mt-8 flex items-center space-x-6">
-        <button
-          onClick={toggleMute}
-          className={`p-4 rounded-full transition-all ${
-            isMuted
-              ? "bg-red-500/20 text-red-500 hover:bg-red-500/30"
-              : "bg-chat-surface text-white hover:bg-white/10"
-          }`}
-          title={isMuted ? "Unmute" : "Mute"}
-        >
-          {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-        </button>
-
-        <button
-          onClick={terminateCall}
-          className="p-5 bg-red-600 hover:bg-red-500 rounded-full text-white shadow-lg shadow-red-500/30 transform transition-transform hover:scale-105"
-          title="End call"
-        >
-          <PhoneOff className="w-8 h-8" />
-        </button>
-
-        <button
-          onClick={toggleVideo}
-          className={`p-4 rounded-full transition-all ${
-            isVideoOff
-              ? "bg-red-500/20 text-red-500 hover:bg-red-500/30"
-              : "bg-chat-surface text-white hover:bg-white/10"
-          }`}
-          title={isVideoOff ? "Turn video on" : "Turn video off"}
-        >
-          {isVideoOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
-        </button>
-      </div>
+      </section>
     </div>
   );
 }

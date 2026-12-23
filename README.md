@@ -1,115 +1,49 @@
 # SecureChat
 
-SecureChat is a real-time web-based chat application that allows users to communicate seamlessly. It features real-time messaging, room-based presence tracking, typing indicators, rich media support (GIFs and Emojis), and WebRTC signaling for audio/video calls.
+Browser-based direct and group messaging built with React, Socket.IO, SQLite and WebRTC. Use Node.js 24 and npm. Node may print an experimental warning for its built-in SQLite module.
 
-## ✨ Features
+## Start locally
 
-- **Real-Time Messaging**: Instant message delivery using WebSocket technology via Socket.io.
-- **Room-Based Architecture**: Join specific chat rooms to communicate with specific groups.
-- **Presence Tracking**: Live updates on the number of users in a room.
-- **Typing Indicators**: See when others are actively typing a message.
-- **WebRTC Audio/Video Calls**: Built-in signaling for establishing peer-to-peer audio and video calls.
-- **Rich Media**: Integrated Giphy search and Emoji picker for expressive conversations.
-- **Modern UI**: A responsive, beautiful interface built with React, Vite, and Tailwind CSS.
+From the repository root, run these commands. Windows PowerShell users can use npm.cmd.
 
-## 🛠️ Tech Stack
-
-**Frontend (Client)**
-- **Framework**: [React 19](https://react.dev/) + [Vite](https://vitejs.dev/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Icons**: [Lucide React](https://lucide.dev/)
-- **Real-time**: [Socket.io Client](https://socket.io/)
-- **Media Add-ons**: `@giphy/react-components`, `emoji-picker-react`
-
-**Backend (Server)**
-- **Runtime**: [Node.js](https://nodejs.org/)
-- **Framework**: [Express.js](https://expressjs.com/)
-- **Real-time Engine**: [Socket.io](https://socket.io/)
-
-## 📂 Project Structure
-
-This project is set up as a monorepo containing both the client and server applications.
-
-```
-SecureChat/
-├── client/          # Frontend React application
-│   ├── public/      # Static assets
-│   ├── src/         # React components, pages, and hooks
-│   ├── package.json # Frontend dependencies
-│   └── vite.config.js
-└── server/          # Backend Express application
-    ├── index.js     # Main server file with Socket.io logic
-    └── package.json # Backend dependencies
+```sh
+npm ci --prefix client
+npm ci --prefix server
+npm run build --prefix client
+npm start --prefix server
 ```
 
-## 🚀 Getting Started
+Open http://localhost:3001. For live frontend editing, also run `npm run dev --prefix client` and open http://localhost:5173. Vite forwards Socket.IO traffic to the server on port 3001.
 
-### Prerequisites
+Choose the compose icon beside **Messages**, enter your display name and select **Direct** or **Group**. Copy the link into another browser profile or private window and join there. Tabs in the same browser profile share one identity. On mobile use the back arrow to return to Messages.
 
-Ensure you have the following installed:
-- [Node.js](https://nodejs.org/) (v18 or higher recommended)
-- [npm](https://www.npmjs.com/) (usually comes with Node.js)
+Sample conversations are local and reset on reload. They disappear after you create or join a live chat. In a direct conversation, the phone and camera buttons call the other participant while they're online. Calls ring for 30 seconds and require permission to use your devices. Group chats support messages, photos, voice recordings, GIFs and reactions. Voice recordings send on stop or after 45 seconds. Double-click or double-tap a message to react.
 
-### Installation
+## Privacy and access
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/ThePrince047/SecureChat.git
-   cd SecureChat
-   ```
+- A random bearer credential in local storage identifies this browser. The server stores its hash. Anyone with browser profile access can use that identity. Clearing site data loses access. There is no account recovery, password login or verified display name.
+- Invitations use URL fragments. Direct links work once. Group links allow up to 32 total members. Both expire after 24 hours and owners can replace them from chat details. Anyone holding a valid link can join and read prior messages. Removing a group member or leaving revokes existing links. If the owner leaves, another remaining member inherits ownership.
+- Messages and attachments persist in SQLite without end-to-end encryption. The server operator can read them. There is no automatic deletion. Keep the database and backups private. Calls exchange signaling through the server. WebRTC may expose network addresses to the peer.
+- GIPHY receives requests for displayed GIFs and search terms. A small featured collection works without a key. For trending and search, set VITE_GIPHY_API_KEY in client/.env.local and restart Vite or rebuild. Use a public web key from https://developers.giphy.com/. VITE variables are visible to visitors.
+- Sample portraits and landscapes come from Unsplash. The UI bundles Inter locally.
 
-2. **Setup the Server:**
-   ```bash
-   cd server
-   npm install
-   ```
+## Deployment
 
-3. **Setup the Client:**
-   ```bash
-   cd ../client
-   npm install
-   ```
+Serve the built client and API on one HTTPS origin behind a reverse proxy that forwards WebSocket upgrades and polling at /socket.io/. Set the server environment variable CLIENT_ORIGIN to the exact frontend origin, including scheme and port and without a trailing slash. Separate multiple allowed origins with commas. For separate frontend hosting, set VITE_SERVER_URL to the HTTPS API origin before building. Localhost links only work on the same machine.
 
-### Running the Application
+Set the following environment variables on the Node process. The server does not automatically load a .env file.
 
-You will need two terminal windows to run both the client and the server simultaneously.
+| Variable | Purpose |
+| --- | --- |
+| PORT | HTTP port, default 3001 |
+| CHAT_DB | Persistent SQLite file, default server/chat.sqlite |
+| CLIENT_ORIGIN | Allowed browser origins, defaults to localhost and 127.0.0.1 for Vite and the server |
+| STUN_URL | Defaults to stun:stun.l.google.com:19302 |
+| TURN_URL | Comma-separated TURN endpoints, e.g. turns:relay.example.com:5349 |
+| TURN_SECRET | Server-only shared secret for a TURN REST-compatible relay |
 
-**Terminal 1: Start the Server**
-```bash
-cd server
-npm start
-# or if no start script, run: node index.js
-```
-The server will start on port `3001` by default (or the `PORT` specified in your environment variables).
+Use TURN for calls across restrictive networks. With both TURN settings present, the server issues one-hour credentials to paired users. Keep the relay secret out of client builds. Monitor relay usage and enforce quotas. The server uses in-memory presence and signaling. Run a single instance with persistent disk. Before public rollout, add deployment-specific abuse controls, storage quotas, retention rules and an account recovery strategy.
 
-**Terminal 2: Start the Client**
-```bash
-cd client
-npm run dev
-```
-The client development server will start (usually on port `5173`). Open your browser and navigate to the provided local URL.
+## Checks
 
-## ⚙️ Environment Variables
-
-If your client needs to connect to the server at a specific URL or if you use API keys (like Giphy API keys), you may need to set environment variables. 
-
-In the `client` directory, you can create a `.env` file based on the `.env.example` file:
-```bash
-cp .env.example .env
-```
-
-Make sure to fill in the required variables such as the backend socket URL or Giphy API keys if applicable.
-
-## 🤝 Contributing
-
-Contributions, issues, and feature requests are welcome!
-
-1. Fork the project.
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`).
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`).
-4. Push to the branch (`git push origin feature/AmazingFeature`).
-5. Open a Pull Request.
-
-## 📝 License
-
-This project is licensed under the ISC License.
+Install both packages first. Run `npm test --prefix server` for integration tests using a temporary in-memory database. Run `npm run lint --prefix client` and `npm run build --prefix client` for the frontend. For network testing, use two devices on separate connections over HTTPS, verify audio and video in both directions, then check reconnection and hang-up.
