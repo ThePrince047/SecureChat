@@ -15,9 +15,9 @@ npm start --prefix server
 
 Open http://localhost:3001. For live frontend editing, also run `npm run dev --prefix client` and open http://localhost:5173. Vite forwards Socket.IO traffic to the server on port 3001.
 
-Choose the compose icon beside **Messages**, enter your display name and select **Direct** or **Group**. Copy the link into another browser profile or private window and join there. Tabs in the same browser profile share one identity. On mobile use the back arrow to return to Messages.
+Select **Direct chat** or **New group**, enter your display name and create an invitation. For additional chats use the compose icon beside **Messages**. Copy the link into another browser profile or private window and join there. Tabs in the same browser profile share one identity. On mobile use the back arrow to return to Messages.
 
-Sample conversations are local and reset on reload. They disappear after you create or join a live chat. In a direct conversation, the phone and camera buttons call the other participant while they're online. Calls ring for 30 seconds and require permission to use your devices. Group chats support messages, photos, voice recordings, GIFs and reactions. Voice recordings send on stop or after 45 seconds. Double-click or double-tap a message to react.
+In a direct conversation, the phone and camera buttons call the other participant while they're online. Calls ring for 30 seconds and require permission to use your devices. Group chats support messages, photos, voice recordings, GIFs and reactions. Voice recordings send on stop or after 45 seconds. Double-click or double-tap a message to react.
 
 ## Privacy and access
 
@@ -25,7 +25,6 @@ Sample conversations are local and reset on reload. They disappear after you cre
 - Invitations use URL fragments. Direct links work once. Group links allow up to 32 total members. Both expire after 24 hours and owners can replace them from chat details. Anyone holding a valid link can join and read prior messages. Removing a group member or leaving revokes existing links. If the owner leaves, another remaining member inherits ownership.
 - Messages and attachments persist in SQLite without end-to-end encryption. The server operator can read them. There is no automatic deletion. Keep the database and backups private. Calls exchange signaling through the server. WebRTC may expose network addresses to the peer.
 - GIPHY receives requests for displayed GIFs and search terms. A small featured collection works without a key. For trending and search, set VITE_GIPHY_API_KEY in client/.env.local and restart Vite or rebuild. Use a public web key from https://developers.giphy.com/. VITE variables are visible to visitors.
-- Sample portraits and landscapes come from Unsplash. The UI bundles Inter locally.
 
 ## Deployment
 

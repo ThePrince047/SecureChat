@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ArrowLeft,
   Phone,
@@ -15,24 +15,14 @@ import {
   Heart,
   X,
   Users,
-  Mountain,
-  Palette,
-  BookOpen,
 } from "lucide-react";
-import { portrait, gif, time, day, label, request, socket } from "../data";
+import { gif, time, day, label, request, socket } from "../data";
 import GiphyPicker from "./GiphyPicker";
 export function Avatar({ room: r, name = "", size = 46 }) {
-  const Icon =
-    { mountain: Mountain, design: Palette, book: BookOpen }[r?.pic] || Users;
   return (
-    <span
-      className={"avatar " + (r?.pic || "")}
-      style={{ width: size, height: size }}
-    >
-      {typeof r?.pic === "number" ? (
-        <img alt="" src={portrait(r.pic)} />
-      ) : r?.title ? (
-        <Icon size={size * 0.5} />
+    <span className="avatar" style={{ width: size, height: size }}>
+      {r?.title ? (
+        <Users size={size * 0.5} />
       ) : (
         name.slice(0, 1).toUpperCase() || "Y"
       )}
@@ -74,7 +64,6 @@ export default function Chat({
   modal,
   notify,
   dial,
-  updateSample,
   connected,
 }) {
   const [messages, list] = useState([]),
@@ -92,12 +81,12 @@ export default function Chat({
     lastType = useRef(0),
     sticky = useRef(true),
     sending = useRef(false);
-  const { id, sample } = r,
+  const { id } = r,
     name = label(r, me),
-    items = sample ? r.messages : messages;
+    items = messages;
   const last = items.at(-1)?.id;
   useEffect(() => {
-    if (sample || !connected) return;
+    if (!connected) return;
     let alive = true,
       timer;
     function receive(m) {
@@ -136,9 +125,9 @@ export default function Chat({
       clearTimeout(timer);
       socket.off("message", receive).off("typing", writing).off("heart", heart);
     };
-  }, [id, connected, sample, me.id, notify]);
+  }, [id, connected, me.id, notify]);
   useEffect(() => {
-    if (!last || sample || !connected || !shown) return;
+    if (!last || !connected || !shown) return;
     const mark = () => {
       if (!document.hidden)
         request("seen", { id, message: last }).catch(() => {});
@@ -146,7 +135,7 @@ export default function Chat({
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [last, id, sample, connected, shown]);
+  }, [last, id, connected, shown]);
   useEffect(() => {
     if (sticky.current) log.current.scrollTop = log.current.scrollHeight;
   }, [last, typing, query, shown]);
@@ -183,18 +172,7 @@ export default function Chat({
     sending.current = true;
     pending(true);
     try {
-      if (sample) {
-        const m = {
-          kind,
-          body,
-          time: Date.now(),
-          id: crypto.randomUUID(),
-          sender: "self",
-          hearts: [],
-        };
-        updateSample(id, { messages: [...items, m], last: m });
-        notify("Sample chat · Create a new chat to message someone.");
-      } else await request("send", { id, kind, body });
+      await request("send", { id, kind, body });
       if (kind === "text") edit("");
       sticky.current = true;
       input.current?.focus();
@@ -243,20 +221,9 @@ export default function Chat({
     }
   }
   function like(m) {
-    if (sample)
-      updateSample(id, {
-        messages: items.map((x) =>
-          x === m ? { ...x, hearts: x.hearts.length ? [] : ["self"] } : x,
-        ),
-      });
-    else
-      request("heart", { id, message: m.id }).catch((e) => notify(e.message));
+    request("heart", { id, message: m.id }).catch((e) => notify(e.message));
   }
   function call(video) {
-    if (sample) {
-      notify("Start a direct chat to call someone.");
-      return modal("new");
-    }
     if (!r.online) return notify("Your contact needs to be online to call.");
     dial({ video, name, room: id });
   }
@@ -266,9 +233,7 @@ export default function Chat({
   const status = typing
     ? typing + " is typing…"
     : r.title
-      ? sample
-        ? "Sample group"
-        : r.people.length + " members"
+      ? r.people.length + " members"
       : r.online
         ? "Online"
         : r.people.length === 1
@@ -322,7 +287,7 @@ export default function Chat({
           <Ellipsis />
         </button>
       </header>
-      {!sample && !connected && (
+      {!connected && (
         <div className="disconnected" role="status">
           Reconnecting… Your draft will stay here.
         </div>
@@ -366,26 +331,20 @@ export default function Chat({
           </div>
         )}
         {visible.map((m, i) => {
-          const mine = m.sender === (sample ? "self" : me.id),
+          const mine = m.sender === me.id,
             author = r.people.find((p) => p.id === m.sender)?.name || name;
-          const seen =
-            sample || r.people.some((p) => p.id !== me.id && p.seen >= m.id);
-          const photos =
-            m.kind === "pair"
-              ? [portrait(0), portrait(10)]
-              : [m.kind === "gif" ? gif(m.body) : m.body];
-          const liked = m.hearts.includes(sample ? "self" : me.id);
+          const seen = r.people.some((p) => p.id !== me.id && p.seen >= m.id);
+          const src = m.kind === "gif" ? gif(m.body) : m.body;
+          const liked = m.hearts.includes(me.id);
           return (
             <div key={m.id}>
               {(!i || day(m.time) !== day(visible[i - 1].time)) && (
                 <div className="date">{day(m.time)}</div>
               )}
               <div className={"message " + (mine ? "mine" : "")}>
-                {!mine && (
-                  <Avatar room={sample ? r : null} size={34} name={author} />
-                )}
+                {!mine && <Avatar size={34} name={author} />}
                 <div className="stack">
-                  {r.title && !mine && !sample && <strong>{author}</strong>}
+                  {r.title && !mine && <strong>{author}</strong>}
                   <div
                     className={"bubble " + m.kind}
                     onDoubleClick={() => like(m)}
@@ -395,20 +354,17 @@ export default function Chat({
                     ) : m.kind === "audio" ? (
                       <audio controls src={m.body} />
                     ) : (
-                      photos.map((src) => (
-                        <button key={src} onClick={() => modal({ src })}>
-                          <img
-                            src={src}
-                            alt="Shared image"
-                            referrerPolicy="no-referrer"
-                            onLoad={() => {
-                              if (sticky.current)
-                                log.current.scrollTop =
-                                  log.current.scrollHeight;
-                            }}
-                          />
-                        </button>
-                      ))
+                      <button key={src} onClick={() => modal({ src })}>
+                        <img
+                          src={src}
+                          alt="Shared image"
+                          referrerPolicy="no-referrer"
+                          onLoad={() => {
+                            if (sticky.current)
+                              log.current.scrollTop = log.current.scrollHeight;
+                          }}
+                        />
+                      </button>
                     )}
                     {m.hearts.length > 0 && (
                       <button
@@ -493,7 +449,7 @@ export default function Chat({
             }}
             onChange={(e) => {
               edit(e.target.value);
-              if (!sample && Date.now() - lastType.current > 1200) {
+              if (Date.now() - lastType.current > 1200) {
                 lastType.current = Date.now();
                 request("typing", { id }).catch(() => {});
               }
@@ -514,7 +470,7 @@ export default function Chat({
           <button
             className="primary send"
             title="Send message"
-            disabled={busy || recording || (!sample && !connected)}
+            disabled={busy || recording || !connected}
             onClick={() => send(draft)}
           >
             <SendHorizontal />

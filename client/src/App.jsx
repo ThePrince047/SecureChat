@@ -1,4 +1,4 @@
-﻿import { createElement, useEffect, useRef, useCallback, useState } from "react";
+import { createElement, useEffect, useRef, useCallback, useState } from "react";
 import {
   MessageCircleMore,
   Users,
@@ -7,7 +7,6 @@ import {
   SquarePen,
   Search,
   CheckCheck,
-  Pin,
   X,
   ArrowRight,
   Link2,
@@ -20,14 +19,13 @@ import {
 } from "lucide-react";
 import Chat, { Avatar } from "./components/Chat";
 import VideoCall from "./components/VideoCall";
-import { request, socket, samples, label, time, day } from "./data";
+import { request, socket, label, time, day } from "./data";
 const invitation = location.hash.slice(1);
 const desktop = window.matchMedia("(min-width:761px)");
 function App() {
   const [me, setMe] = useState({ name: "" }),
     [rooms, setRooms] = useState([]),
-    [demo, setDemo] = useState(samples),
-    [active, select] = useState(localStorage.active || samples[0].id);
+    [active, select] = useState(localStorage.active || null);
   const [connected, connect] = useState(false),
     [tab, filter] = useState("All"),
     [q, search] = useState(""),
@@ -128,23 +126,21 @@ function App() {
       window.removeEventListener("hashchange", join);
     };
   }, []);
-  const all = rooms.length
-    ? rooms
-        .map((r) => ({
-          ...r,
-          online: !r.title && r.people.some((p) => p.id !== me.id && p.online),
-          unread: Number(
-            !!r.last &&
-              r.last.sender !== me.id &&
-              r.last.id > r.people.find((p) => p.id === me.id)?.seen,
-          ),
-        }))
-        .sort((a, b) => (b.last?.time || 0) - (a.last?.time || 0))
-    : demo;
+  const all = rooms
+    .map((r) => ({
+      ...r,
+      online: !r.title && r.people.some((p) => p.id !== me.id && p.online),
+      unread: Number(
+        !!r.last &&
+          r.last.sender !== me.id &&
+          r.last.id > r.people.find((p) => p.id === me.id)?.seen,
+      ),
+    }))
+    .sort((a, b) => (b.last?.time || 0) - (a.last?.time || 0));
   const current = all.find((r) => r.id === active) || all[0];
   useEffect(() => {
-    if (!current.sample && current.id !== active) select(current.id);
-  }, [active, current.id, current.sample]);
+    if (current?.id && current.id !== active) select(current.id);
+  }, [active, current?.id]);
   const filtered = all.filter(
     (r) =>
       label(r, me).toLowerCase().includes(q.toLowerCase()) &&
@@ -153,14 +149,10 @@ function App() {
         (tab === "Unread" && r.unread) ||
         (tab === "Starred" && favorites.includes(r.id))),
   );
-  function updateSample(id, patch) {
-    setDemo((old) => old.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  }
   function choose(id) {
     select(id);
     open(true);
     localStorage.active = id;
-    updateSample(id, { unread: 0 });
   }
   function change(t) {
     filter(t);
@@ -239,7 +231,7 @@ function App() {
       wait(false);
     }
   }
-  const starText = favorites.includes(current.id)
+  const starText = favorites.includes(current?.id)
     ? "Remove from starred"
     : "Star this chat";
   return (
@@ -248,144 +240,238 @@ function App() {
         "shell " + (mobile ? "mobileChat " : "") + (dark ? "dark" : "")
       }
     >
-      <nav>
-        <img className="logo" alt="SecureChat" src="/favicon.svg" />
-        {[
-          ["All", MessageCircleMore, "Messages"],
-          ["Groups", Users, "Groups"],
-          ["Starred", Star, "Starred chats"],
-        ].map(([key, icon, title]) => (
-          <button
-            key={key}
-            title={title}
-            className={
-              tab === key || (key === "All" && tab === "Unread") ? "active" : ""
-            }
-            onClick={() => change(key)}
-          >
-            {createElement(icon)}
-          </button>
-        ))}
-        <div className="grow" />
-        <button title="Switch theme" onClick={toggle}>
-          {dark ? <Sun /> : <Moon />}
-        </button>
-        <button title="Settings" onClick={() => modal("profile")}>
-          <Settings />
-        </button>
-        <button
-          className="profile"
-          title="My profile"
-          onClick={() => modal("profile")}
-        >
-          <Avatar
-            room={{ pic: me.name ? null : 8, online: connected }}
-            name={me.name}
-            size={40}
-          />
-        </button>
-      </nav>
-      <aside>
-        <div className="row heading">
-          <h1>{tab === "Starred" ? "Starred" : "Messages"}</h1>
-          <button title="New chat" className="primary" onClick={start}>
-            <SquarePen />
-          </button>
-        </div>
-        <label className="search">
-          <Search size={19} />
-          <input
-            type="search"
-            placeholder="Search chats"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-        </label>
-        <div className="tabs">
-          {["All", "Unread", "Groups"].map((t) => (
-            <button
-              className={tab === t ? "selected" : ""}
-              key={t}
-              onClick={() => filter(t)}
-            >
-              {t}
-              {t === "Unread" && all.some((r) => r.unread > 0) && (
-                <span>{all.filter((r) => r.unread).length}</span>
-              )}
+      {!current ? (
+        <section className="welcome">
+          <div className="brandbar">
+            <img alt="" src="/favicon.svg" />
+            SecureChat
+            <div className="grow" />
+            <small className={connected ? "connected" : ""} role="status">
+              {connected ? "Connected" : "Connecting…"}
+            </small>
+            <button title="Switch theme" onClick={toggle}>
+              {dark ? <Sun /> : <Moon />}
             </button>
-          ))}
-        </div>
-        <div className="threads">
-          {filtered.map((r, i) => {
-            const last = r.last,
-              mine = last && last.sender === (r.sample ? "self" : me.id);
-            return (
-              <button
-                className={"thread " + (r.id === current.id ? "chosen" : "")}
-                key={r.id}
-                onClick={() => choose(r.id)}
+            <button title="My profile" onClick={() => modal("profile")}>
+              {me.name ? <Avatar name={me.name} size={34} /> : <UserRound />}
+            </button>
+          </div>
+          <div className="onboard">
+            <svg
+              className="welcomeArt"
+              viewBox="0 0 168 116"
+              aria-hidden="true"
+            >
+              <g
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
               >
-                <Avatar room={r} name={label(r, me)} size={49} />
-                <div className="grow">
-                  <div className="row">
-                    <b>{label(r, me)}</b>
-                    <small>
-                      {last &&
-                        (day(last.time) === "Today"
-                          ? time(last.time)
-                          : day(last.time))}
-                    </small>
-                  </div>
-                  <div className="row preview">
-                    {mine && <CheckCheck size={16} />}
-                    {(last?.kind === "photo" ||
-                      last?.body === "Sent a photo") && <Image size={15} />}
-                    <span>
-                      {!last
-                        ? "Start chatting"
-                        : last.kind === "text"
-                          ? last.body
-                          : last.kind === "audio"
-                            ? "Voice message"
-                            : last.kind === "gif"
-                              ? "GIF"
-                              : "Photo"}
-                    </span>
-                    {r.unread > 0 ? (
-                      <strong>{r.unread}</strong>
-                    ) : favorites.includes(r.id) ? (
-                      <Star size={15} />
-                    ) : r.sample && i === 0 && tab === "All" && !q ? (
-                      <Pin size={14} />
-                    ) : null}
-                  </div>
+                <path d="M16 33h10m-5-5v10m118 43h10m-5-5v10M122 9v8m-4-4h8" />
+                <circle cx="30" cy="90" r="3" />
+              </g>
+              <g transform="rotate(9 100 65)">
+                <path
+                  fill="#78d9bc"
+                  d="M87 36h28a23 23 0 0 1 23 23v8a23 23 0 0 1-9 18l2 15-19-10H87a23 23 0 0 1-23-23v-8a23 23 0 0 1 23-23Z"
+                />
+                <path
+                  d="m99 66 7 7 15-17"
+                  fill="none"
+                  stroke="#07584e"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+              <g transform="rotate(-8 68 48)">
+                <path
+                  fill="#08796e"
+                  d="M52 15h31a27 27 0 0 1 27 27v8a27 27 0 0 1-27 27H59L36 90l3-16a27 27 0 0 1-14-24v-8a27 27 0 0 1 27-27Z"
+                />
+                <path
+                  stroke="white"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  d="M48 41h39M48 54h23"
+                />
+              </g>
+            </svg>
+            <h1>Start a conversation</h1>
+            <p>Create a private invite or join with a link.</p>
+            <div className="actions">
+              <button
+                title="New chat"
+                onClick={() => {
+                  start();
+                  setGroup(false);
+                }}
+              >
+                <span>
+                  <MessageCircleMore />
+                </span>
+                <div>
+                  Direct chat<p>Invite one person to message or call</p>
                 </div>
+                <ArrowRight />
               </button>
-            );
-          })}
-          {!filtered.length && <p className="empty">No matching chats</p>}
-        </div>
-        <button className="status" onClick={() => modal("profile")}>
-          <ShieldCheck size={16} />
-          {!rooms.length
-            ? "Sample chats · " + (me.name ? "My profile" : "Set up profile")
-            : connected
-              ? "Connected"
-              : "Reconnecting…"}
-        </button>
-      </aside>
-      <Chat
-        shown={wide || mobile}
-        key={current.id}
-        room={current}
-        me={me}
-        connected={connected}
-        dial={dial}
-        notify={notify}
-        modal={(v) => (v === "new" ? start() : modal(v))}
-        back={() => open(false)}
-        updateSample={updateSample}
-      />
+              <button
+                onClick={() => {
+                  start();
+                  setGroup(true);
+                }}
+              >
+                <span>
+                  <Users />
+                </span>
+                <div>
+                  New group<p>Chat with up to 32 people</p>
+                </div>
+                <ArrowRight />
+              </button>
+            </div>
+            <button className="joinLink" onClick={() => modal("join")}>
+              <Link2 size={19} />
+              Join with a link
+            </button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <nav>
+            <img className="logo" alt="SecureChat" src="/favicon.svg" />
+            {[
+              ["All", MessageCircleMore, "Messages"],
+              ["Groups", Users, "Groups"],
+              ["Starred", Star, "Starred chats"],
+            ].map(([key, icon, title]) => (
+              <button
+                key={key}
+                title={title}
+                className={
+                  tab === key || (key === "All" && tab === "Unread")
+                    ? "active"
+                    : ""
+                }
+                onClick={() => change(key)}
+              >
+                {createElement(icon)}
+              </button>
+            ))}
+            <div className="grow" />
+            <button title="Switch theme" onClick={toggle}>
+              {dark ? <Sun /> : <Moon />}
+            </button>
+            <button title="Settings" onClick={() => modal("profile")}>
+              <Settings />
+            </button>
+            <button
+              className="profile"
+              title="My profile"
+              onClick={() => modal("profile")}
+            >
+              <Avatar room={{ online: connected }} name={me.name} size={40} />
+            </button>
+          </nav>
+          <aside>
+            <div className="row heading">
+              <h1>{tab === "Starred" ? "Starred" : "Messages"}</h1>
+              <button title="New chat" className="primary" onClick={start}>
+                <SquarePen />
+              </button>
+            </div>
+            <label className="search">
+              <Search size={19} />
+              <input
+                type="search"
+                placeholder="Search chats"
+                value={q}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
+            <div className="tabs">
+              {["All", "Unread", "Groups"].map((t) => (
+                <button
+                  className={tab === t ? "selected" : ""}
+                  key={t}
+                  onClick={() => filter(t)}
+                >
+                  {t}
+                  {t === "Unread" && all.some((r) => r.unread > 0) && (
+                    <span>{all.filter((r) => r.unread).length}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className="threads">
+              {filtered.map((r) => {
+                const last = r.last,
+                  mine = last && last.sender === me.id;
+                return (
+                  <button
+                    className={
+                      "thread " + (r.id === current.id ? "chosen" : "")
+                    }
+                    key={r.id}
+                    onClick={() => choose(r.id)}
+                  >
+                    <Avatar room={r} name={label(r, me)} size={49} />
+                    <div className="grow">
+                      <div className="row">
+                        <b>{label(r, me)}</b>
+                        <small>
+                          {last &&
+                            (day(last.time) === "Today"
+                              ? time(last.time)
+                              : day(last.time))}
+                        </small>
+                      </div>
+                      <div className="row preview">
+                        {mine && <CheckCheck size={16} />}
+                        {(last?.kind === "photo" ||
+                          last?.body === "Sent a photo") && <Image size={15} />}
+                        <span>
+                          {!last
+                            ? "Start chatting"
+                            : last.kind === "text"
+                              ? last.body
+                              : last.kind === "audio"
+                                ? "Voice message"
+                                : last.kind === "gif"
+                                  ? "GIF"
+                                  : "Photo"}
+                        </span>
+                        {r.unread > 0 ? (
+                          <strong>{r.unread}</strong>
+                        ) : favorites.includes(r.id) ? (
+                          <Star size={15} />
+                        ) : null}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+              {!filtered.length && <p className="empty">No matching chats</p>}
+            </div>
+            <button className="status" onClick={() => modal("profile")}>
+              <ShieldCheck size={16} />
+              {connected ? "Connected" : "Reconnecting…"}
+            </button>
+          </aside>
+          <Chat
+            shown={wide || mobile}
+            key={current.id}
+            room={current}
+            me={me}
+            connected={connected}
+            dial={dial}
+            notify={notify}
+            modal={modal}
+            back={() => open(false)}
+          />
+        </>
+      )}
       {dialog && (
         <div
           className="shade"
@@ -471,8 +557,7 @@ function App() {
                 <p>
                   {group
                     ? "Invite up to 31 others with a private link."
-                    : "Create a single-use link for one other person. You can call once they join."}{" "}
-                  Sample chats disappear when you start a real chat.
+                    : "Create a single-use link for one other person. You can call once they join."}
                 </p>
               )}
               {dialog === "join" && (
@@ -490,47 +575,33 @@ function App() {
                   </p>
                 </>
               )}
-              {dialog === "info" && (
+              {dialog === "info" && current && (
                 <>
                   <strong>{label(current, me)}</strong>
-                  {current.sample ? (
-                    <p>
-                      This is a local sample. Messages reset on reload. Create
-                      or join a real chat to connect and call.
-                    </p>
-                  ) : (
-                    current.people.map((p) => (
-                      <div className="row" key={p.id}>
-                        <span>
-                          {p.name}
-                          {p.id === me.id ? " (you)" : ""}
-                          {current.title && p.id === current.owner
-                            ? " · Owner"
-                            : ""}
-                        </span>
-                        <small>{p.online ? "Online" : "Offline"}</small>
-                        {current.title &&
-                          (me.id === p.id || current.owner === me.id) && (
-                            <button
-                              type="button"
-                              onClick={() => removePerson(p)}
-                            >
-                              {p.id === me.id ? "Leave" : "Remove"}
-                            </button>
-                          )}
-                      </div>
-                    ))
-                  )}
+                  {current.people.map((p) => (
+                    <div className="row" key={p.id}>
+                      <span>
+                        {p.name}
+                        {p.id === me.id ? " (you)" : ""}
+                        {current.title && p.id === current.owner
+                          ? " · Owner"
+                          : ""}
+                      </span>
+                      <small>{p.online ? "Online" : "Offline"}</small>
+                      {current.title &&
+                        (me.id === p.id || current.owner === me.id) && (
+                          <button type="button" onClick={() => removePerson(p)}>
+                            {p.id === me.id ? "Leave" : "Remove"}
+                          </button>
+                        )}
+                    </div>
+                  ))}
                   <button type="button" onClick={favorite}>
                     <Star size={18} />
                     {starText}
                   </button>
-                  {current.sample ? (
-                    <button type="button" className="primary" onClick={start}>
-                      New chat
-                    </button>
-                  ) : current.owner === me.id &&
-                    (current.title || current.people.length === 1) ? (
+                  {current.owner === me.id &&
+                  (current.title || current.people.length === 1) ? (
                     <button disabled={working} className="primary">
                       Replace invitation link
                     </button>
