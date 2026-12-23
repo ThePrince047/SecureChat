@@ -28,6 +28,8 @@ In a direct conversation, the phone and camera buttons call the other participan
 
 ## Deployment
 
+The production backend at `securechat-wy1i.onrender.com` accepts the frontend at `https://securechat101.netlify.app` in addition to configured origins. This exception is scoped to that backend. Other deployments should set their own origins as described below.
+
 **One host** — Build the client and start the Node server as above. Leave `VITE_SERVER_URL` unset. Preserve the public Host header and forward both WebSocket upgrades and HTTP polling at `/socket.io/`. If the proxy rewrites Host, set `CLIENT_ORIGIN` to the public HTTPS origin.
 
 **Separate hosts** — A static frontend such as Netlify also needs a running Node server. For example, if your app is at `https://chat.example.com` and the server is at `https://api.example.com`, use the following settings with your own domains.

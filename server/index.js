@@ -33,7 +33,14 @@ const origins = new Set(
 function allowsOrigin(req) {
   const { origin, host } = req.headers;
   if (!origin || origins.has(origin)) return true;
-  // A configured allowlist takes precedence. Otherwise allow the site
+  // Render can forward an internal Host, so prefer its public service name.
+  const publicHost = process.env.RENDER_EXTERNAL_HOSTNAME || host;
+  if (
+    publicHost === "securechat-wy1i.onrender.com" &&
+    origin === "https://securechat101.netlify.app"
+  )
+    return true;
+  // On other hosts a configured allowlist takes precedence. Otherwise allow the site
   // serving this app, including TLS terminated by a Host-preserving proxy.
   if (configured || !host) return false;
   return origin === "https://" + host || origin === "http://" + host;

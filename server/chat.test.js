@@ -128,11 +128,12 @@ test(
   },
 );
 
-async function startServer(t, origin = "") {
+async function startServer(t, origin = "", renderHost = "") {
   const child = spawn(process.execPath, [require.resolve("./index")], {
     env: {
       ...process.env,
       CLIENT_ORIGIN: origin,
+      RENDER_EXTERNAL_HOSTNAME: renderHost,
       CHAT_HOST: "127.0.0.1",
       PORT: "0",
       CHAT_DB: ":memory:",
@@ -142,6 +143,30 @@ async function startServer(t, origin = "") {
   const [line] = await once(child.stdout, "data");
   return "http://127.0.0.1:" + String(line).trim().split(" ").at(-1);
 }
+test(
+  "only the production Render service trusts the Netlify frontend by default",
+  { timeout: 15000 },
+  async (t) => {
+    const site = "https://securechat101.netlify.app";
+    const render = await startServer(t, "", "securechat-wy1i.onrender.com");
+    const other = await startServer(t, "", "other.onrender.com");
+    for (const transport of ["polling", "websocket"]) {
+      await handshake(t, render, site, transport);
+      await assert.rejects(handshake(t, other, site, transport));
+      await assert.rejects(
+        handshake(t, render, site + ".example.com", transport),
+      );
+      await assert.rejects(
+        handshake(t, render, "https://another.netlify.app", transport),
+      );
+    }
+    const res = await fetch(render + "/socket.io/?EIO=4&transport=polling", {
+      headers: { Origin: site },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("access-control-allow-origin"), site);
+  },
+);
 function handshake(t, url, origin, transport) {
   const socket = io(url, {
     auth: { key: randomBytes(32).toString("hex") },
