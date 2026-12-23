@@ -1,4 +1,5 @@
-﻿import { useRef, useState, useEffect } from "react";
+import { ring } from "../activity";
+import { useRef, useState, useEffect } from "react";
 import { Video, VideoOff, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import { request, socket } from "../data";
 
@@ -162,6 +163,9 @@ export default function VideoCall({ outgoing, clear, notify }) {
       clear(null);
     }
   }, [outgoing, clear]);
+  useEffect(() => {
+    if (view?.status === "Incoming call") return ring(view.video);
+  }, [view?.status, view?.video]);
   if (!view) return null;
   function toggle(kind) {
     const track = view.stream.getTracks().find((t) => t.kind === kind);

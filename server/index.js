@@ -1,4 +1,4 @@
-﻿const express = require("express");
+const express = require("express");
 const { Server } = require("socket.io");
 const { DatabaseSync } = require("node:sqlite");
 const {
@@ -57,7 +57,7 @@ app.use((req, res, next) => {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
-      "default-src 'self'; connect-src 'self' https://api.giphy.com; img-src 'self' data: https://*.giphy.com; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "default-src 'self'; connect-src 'self' https://api.giphy.com; img-src 'self' data: https://*.giphy.com https://media.tenor.com; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
   });
   next();
 });
@@ -293,9 +293,13 @@ io.on("connection", (s) => {
     )
       refresh(id);
   });
-  handle("typing", 1, ({ id }) => {
+  handle("typing", 1, ({ id, active = true }) => {
     member(id);
-    s.to(channel(id)).emit("typing", { id, name: me.name });
+    s.to(channel(id)).emit("typing", {
+      id,
+      user: me.id,
+      active: active === true,
+    });
   });
   handle("heart", 2, ({ id, message }) => {
     member(id);
@@ -315,7 +319,14 @@ io.on("connection", (s) => {
     requireThat(typeof body === "string" && body.length <= 750000);
     requireThat(
       (kind === "text" && body.trim() && body.length <= 4000) ||
-        (kind === "gif" && /^[a-zA-Z0-9]{3,80}$/.test(body)) ||
+        (kind === "gif" &&
+          (/^[a-zA-Z0-9]{3,80}$/.test(body) ||
+            /^https:\/\/media\.tenor\.com\/[\w-]{4,100}\/[\w-]{1,180}\.gif$/.test(
+              body,
+            ) ||
+            /^data:image\/gif;base64,R0lGOD[ld]h[A-Za-z0-9+/]+=*$/.test(
+              body,
+            ))) ||
         (kind === "photo" &&
           /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(body)) ||
         (kind === "audio" &&

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   gif,
+  tenorLink,
   time,
   day,
   label,
@@ -77,7 +78,6 @@ export default function Chat({
   const [messages, list] = useState([]),
     [draft, edit] = useState(""),
     [picker, pick] = useState(""),
-    [typing, type] = useState(""),
     [query, search] = useState(null),
     [recording, record] = useState(false),
     [more, setMore] = useState(false),
@@ -89,17 +89,16 @@ export default function Chat({
     lastType = useRef(0),
     sticky = useRef(true),
     sending = useRef(false);
-  const { id } = r,
+  const { id, typing } = r,
     name = label(r, me),
     items = messages;
   const last = items.at(-1)?.id;
   useEffect(() => {
     if (!connected) return;
-    let alive = true,
-      timer;
+    let alive = true;
     function receive(m) {
       if (m.room !== id) return;
-      type("");
+
       if (m.sender === me.id) sticky.current = true;
       list((old) => (old.some((x) => x.id === m.id) ? old : [...old, m]));
     }
@@ -109,14 +108,7 @@ export default function Chat({
           old.map((m) => (m.id === e.message ? { ...m, hearts: e.hearts } : m)),
         );
     }
-    function writing(e) {
-      if (e.id === id) {
-        type(e.name);
-        clearTimeout(timer);
-        timer = setTimeout(() => type(""), 2400);
-      }
-    }
-    socket.on("message", receive).on("typing", writing).on("heart", heart);
+    socket.on("message", receive).on("heart", heart);
     request("history", { id })
       .then((rows) => {
         if (alive) {
@@ -130,8 +122,10 @@ export default function Chat({
       .catch((e) => notify(e.message));
     return () => {
       alive = false;
-      clearTimeout(timer);
-      socket.off("message", receive).off("typing", writing).off("heart", heart);
+      if (lastType.current && socket.connected)
+        request("typing", { id, active: false }).catch(() => {});
+      lastType.current = 0;
+      socket.off("message", receive).off("heart", heart);
     };
   }, [id, connected, me.id, notify]);
   useEffect(() => {
@@ -169,6 +163,11 @@ export default function Chat({
       notify(e.message);
     }
   }
+  function stopTyping() {
+    if (!lastType.current) return;
+    lastType.current = 0;
+    if (connected) request("typing", { id, active: false }).catch(() => {});
+  }
   async function send(body, kind = "text") {
     if (!connected) return retryConnection();
     if (!body.trim() || sending.current) return;
@@ -181,8 +180,15 @@ export default function Chat({
     sending.current = true;
     pending(true);
     try {
-      await request("send", { id, kind, body });
-      if (kind === "text") edit("");
+      await request("send", {
+        id,
+        kind: kind === "text" && tenorLink.test(body.trim()) ? "gif" : kind,
+        body: kind === "text" ? body.trim() : body,
+      });
+      if (kind === "text") {
+        edit("");
+        lastType.current = 0;
+      }
       sticky.current = true;
       input.current?.focus();
     } catch (e) {
@@ -190,6 +196,17 @@ export default function Chat({
     } finally {
       sending.current = false;
       pending(false);
+    }
+  }
+  async function sendGif(f) {
+    if (f.size > 562470)
+      return notify(
+        "GIF too large. Paste a Tenor media link or choose a GIF under 549 KB.",
+      );
+    try {
+      await send(await read(f), "gif");
+    } catch {
+      notify("Cannot read GIF.");
     }
   }
   async function mic() {
@@ -240,7 +257,7 @@ export default function Chat({
     pick(picker === key ? "" : key);
   }
   const status = typing
-    ? typing + " is typing…"
+    ? typing
     : r.title
       ? r.people.length + " members"
       : r.online
@@ -272,7 +289,19 @@ export default function Chat({
           <Avatar room={r} name={name} />
           <span>
             <b>{name}</b>
-            <small className={r.online ? "online" : ""}>{status}</small>
+            <small
+              aria-live="polite"
+              className={typing ? "writing" : r.online ? "online" : ""}
+            >
+              {typing && (
+                <i className="dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </i>
+              )}
+              {status}
+            </small>
           </span>
         </button>
         {!r.title && (
@@ -431,13 +460,14 @@ export default function Chat({
             type="file"
             hidden
             ref={file}
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/jpeg,image/png,image/webp,image/gif"
             onChange={async (e) => {
               const f = e.target.files[0];
               e.target.value = "";
               if (f)
                 try {
-                  await send(await compress(f), "photo");
+                  if (f.type === "image/gif") await sendGif(f);
+                  else await send(await compress(f), "photo");
                 } catch (err) {
                   notify(err.message);
                 }
@@ -454,11 +484,20 @@ export default function Chat({
             value={draft}
             readOnly={busy || recording}
             maxLength={4000}
+            onBlur={stopTyping}
+            onPaste={(e) => {
+              const f = e.clipboardData.files[0];
+              if (f?.type === "image/gif") {
+                e.preventDefault();
+                sendGif(f);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) send(draft);
             }}
             onChange={(e) => {
               edit(e.target.value);
+              if (!e.target.value.trim()) return stopTyping();
               if (connected && Date.now() - lastType.current > 1200) {
                 lastType.current = Date.now();
                 request("typing", { id }).catch(() => {});

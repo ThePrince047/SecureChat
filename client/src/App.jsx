@@ -1,3 +1,5 @@
+import Alerts from "./components/Alerts";
+import { useTyping, useMessages } from "./activity";
 import { createElement, useEffect, useRef, useCallback, useState } from "react";
 import {
   MessageCircleMore,
@@ -153,9 +155,11 @@ function App() {
       window.removeEventListener("hashchange", join);
     };
   }, []);
+  const typingFor = useTyping(me.id);
   const all = rooms
     .map((r) => ({
       ...r,
+      typing: typingFor(r),
       online: !r.title && r.people.some((p) => p.id !== me.id && p.online),
       unread: Number(
         !!r.last &&
@@ -181,6 +185,10 @@ function App() {
     open(true);
     localStorage.active = id;
   }
+  useMessages(me.id, wide || mobile ? current?.id : null, choose, (id) => {
+    const r = all.find((r) => r.id === id);
+    if (r) notify("New message in " + label(r, me));
+  });
   function change(t) {
     filter(t);
     search("");
@@ -466,20 +474,28 @@ function App() {
                         </small>
                       </div>
                       <div className="row preview">
-                        {mine && <CheckCheck size={16} />}
-                        {(last?.kind === "photo" ||
-                          last?.body === "Sent a photo") && <Image size={15} />}
-                        <span>
-                          {!last
-                            ? "Start chatting"
-                            : last.kind === "text"
-                              ? last.body
-                              : last.kind === "audio"
-                                ? "Voice message"
-                                : last.kind === "gif"
-                                  ? "GIF"
-                                  : "Photo"}
-                        </span>
+                        {r.typing ? (
+                          <span className="writing">{r.typing}</span>
+                        ) : (
+                          <>
+                            {mine && <CheckCheck size={16} />}
+                            {(last?.kind === "photo" ||
+                              last?.body === "Sent a photo") && (
+                              <Image size={15} />
+                            )}
+                            <span>
+                              {!last
+                                ? "Start chatting"
+                                : last.kind === "text"
+                                  ? last.body
+                                  : last.kind === "audio"
+                                    ? "Voice message"
+                                    : last.kind === "gif"
+                                      ? "GIF"
+                                      : "Photo"}
+                            </span>
+                          </>
+                        )}
                         {r.unread > 0 ? (
                           <strong>{r.unread}</strong>
                         ) : favorites.includes(r.id) ? (
@@ -569,6 +585,7 @@ function App() {
               )}
               {dialog === "profile" && (
                 <>
+                  <Alerts />
                   <p>
                     Your identity is stored in this browser. Clearing site data
                     removes your access. Chat history is stored on the server

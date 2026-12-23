@@ -24,7 +24,12 @@ export async function request(event, data) {
   if (result.error) throw Error(result.error);
   return result.value;
 }
-export const gif = (id) => "https://media.giphy.com/media/" + id + "/giphy.gif";
+export const tenorLink =
+  /^https:\/\/media\.tenor\.com\/[\w-]{4,100}\/[\w-]{1,180}\.gif$/;
+export const gif = (id) =>
+  tenorLink.test(id) || id.startsWith("data:image/gif;base64,")
+    ? id
+    : "https://media.giphy.com/media/" + id + "/giphy.gif";
 export const time = (t) =>
   new Date(t).toLocaleTimeString("en-US", {
     hour: "numeric",

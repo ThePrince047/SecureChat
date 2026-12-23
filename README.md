@@ -19,6 +19,12 @@ Select **Direct chat** or **New group**, enter your display name and create an i
 
 In a direct conversation, the phone and camera buttons call the other participant while they're online. Calls ring for 30 seconds and require permission to use your devices. Group chats support messages, photos, voice recordings, GIFs and reactions. Voice recordings send on stop or after 45 seconds. Double-click or double-tap a message to react.
 
+## Typing, notifications and GIFs
+
+- The inbox and chat header show who is typing. Indicators clear on send, clearing the input, leaving the field or three seconds of inactivity.
+- Open **My profile → Notifications** to enable desktop alerts, mute message sounds or disable the incoming ringtone. Alerts require an open app and browser support. Interact with the page to allow sound. Desktop notifications omit message contents. Messages in the focused chat stay quiet.
+- The GIF button opens a filterable set of Tenor reactions. Use **More on Tenor** for a wider selection, then paste a direct `https://media.tenor.com/…/….gif` image URL into the picker or composer. You can also paste or attach a GIF under 549 KiB. Tenor receives requests when its images load. Google [discontinued the Tenor developer API](https://support.google.com/tenor/answer/10455265?hl=en) in June 2026. Full in-app provider search uses GIPHY with a key.
+
 ## Privacy and access
 
 - A random bearer credential in local storage identifies this browser. The server stores its hash. Anyone with browser profile access can use that identity. Clearing site data loses access. There is no account recovery, password login or verified display name.

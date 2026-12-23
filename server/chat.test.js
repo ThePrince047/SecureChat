@@ -73,6 +73,27 @@ test(
     assert.equal(restored.rooms[0].id, id);
     const [saved] = await restored.request("history", { id });
     assert.deepEqual(saved.hearts, [bob.me.id]);
+    for (const active of [true, false]) {
+      const event = once(bob.socket, "typing");
+      await alice.request("typing", { id, active, user: outsider.me.id });
+      assert.deepEqual((await event)[0], { id, active, user: alice.me.id });
+    }
+    for (const body of [
+      "https://media.tenor.com/H6u0Oa591tEAAAAM/hello-hi.gif",
+      "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+    ]) {
+      const received = once(bob.socket, "message");
+      await alice.request("send", { id, kind: "gif", body });
+      assert.equal((await received)[0].body, body);
+    }
+    await assert.rejects(
+      alice.request("send", {
+        id,
+        kind: "gif",
+        body: "https://media.tenor.com.example.org/path/hello.gif",
+      }),
+      /Invalid/,
+    );
     const calls = once(bob.socket, "incoming");
     const call = await alice.request("ring", { id, video: true });
     assert.equal((await calls)[0].id, call);
